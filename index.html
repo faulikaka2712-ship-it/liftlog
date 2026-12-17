@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101513">
+  <meta name="description" content="LiftLog – dein persönlicher Trainings- und Progress-Tracker.">
+  <title>LiftLog – Training & Progress</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">L</div><div><div class="brand-name">LIFTLOG</div><div class="brand-sub">TRAIN. TRACK. IMPROVE.</div></div></div>
+      <div class="side-label">ÜBERSICHT</div>
+      <nav class="side-nav" aria-label="Hauptnavigation">
+        <button class="nav-btn active" data-view="dashboard"><span class="nav-icon">◫</span>Dashboard</button>
+        <button class="nav-btn" data-view="training"><span class="nav-icon">▣</span>Training</button>
+        <button class="nav-btn" data-view="history"><span class="nav-icon">◷</span>Verlauf</button>
+        <button class="nav-btn" data-view="weight"><span class="nav-icon">⌁</span>Körpergewicht</button>
+        <button class="nav-btn" data-view="nutrition"><span class="nav-icon">◉</span>Ernährung</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sync-card"><div class="sync-dot"></div><div><strong>Lokaler Modus</strong><small>Dieses Gerät speichert deine Daten.</small></div></div>
+        <button class="nav-btn" data-view="settings"><span class="nav-icon">⚙</span>Einstellungen & Import</button>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="mobile-brand"><div class="brand-mark">L</div><span>LIFTLOG</span></div>
+        <div class="topbar-title"><span class="eyebrow" id="top-date"></span><h1 id="top-heading">Dashboard</h1></div>
+        <div class="top-actions"><button class="icon-btn" id="quick-weight" title="Gewicht eintragen">＋<span class="desktop-only"> Gewicht</span></button><button class="avatar" title="Einstellungen" data-goto="settings">LL</button></div>
+      </header>
+
+      <section class="view active" id="view-dashboard">
+        <div class="welcome-row"><div><div class="eyebrow">DEIN FORTSCHRITT AUF EINEN BLICK</div><h2>Stark bleiben. <span>Weiterkommen.</span></h2><p class="muted">Deine Trainings- und Körperdaten an einem Ort.</p></div><button class="primary-btn" id="dashboard-start">＋ Workout starten</button></div>
+        <div class="stat-grid" id="dashboard-stats"></div>
+        <div class="dashboard-grid">
+          <article class="panel chart-panel"><div class="panel-head"><div><div class="eyebrow">KÖRPERGEWICHT</div><h3>Deine Gewichtsentwicklung</h3></div><button class="text-btn" data-goto="weight">Details ↗</button></div><div class="chart-summary" id="weight-summary"></div><div class="chart-wrap" id="dashboard-weight-chart"></div></article>
+          <article class="panel"><div class="panel-head"><div><div class="eyebrow">HEUTE</div><h3>Ernährung</h3></div><button class="text-btn" data-goto="nutrition">Eintragen ↗</button></div><div id="dashboard-nutrition"></div></article>
+          <article class="panel chart-panel"><div class="panel-head"><div><div class="eyebrow">TRAININGSBELASTUNG</div><h3>Volumen letzte 7 Tage</h3></div><span class="small-pill">kg × Wdh.</span></div><div class="chart-wrap compact-chart" id="dashboard-volume-chart"></div></article>
+          <article class="panel"><div class="panel-head"><div><div class="eyebrow">LETZTE EINHEIT</div><h3>Workout-Check-in</h3></div><button class="text-btn" data-goto="history">Verlauf ↗</button></div><div id="dashboard-last-workout"></div></article>
+        </div>
+        <div class="section-heading"><div><div class="eyebrow">DEINE ENTWICKLUNG</div><h3>Zuletzt verbessert</h3></div></div>
+        <div class="panel" id="dashboard-prs"></div>
+      </section>
+
+      <section class="view" id="view-training">
+        <div class="page-intro"><div><div class="eyebrow">PLANEN & AUFZEICHNEN</div><h2>Dein Training</h2><p class="muted">Starte eine Einheit oder verwalte deine Trainingspläne.</p></div><button class="primary-btn" id="start-workout">＋ Workout starten</button></div>
+        <div id="active-workout-container"></div>
+        <div class="section-heading"><div><div class="eyebrow">DEINE ROUTINEN</div><h3>Trainingspläne</h3></div><button class="secondary-btn" id="create-plan">＋ Plan erstellen</button></div>
+        <div class="plan-grid" id="plan-list"></div>
+        <div class="section-heading"><div><div class="eyebrow">ÜBUNGSKATALOG</div><h3>Übungen</h3></div><button class="secondary-btn" id="add-exercise">＋ Übung hinzufügen</button></div>
+        <div class="panel exercise-panel"><div class="search-row"><input id="exercise-search" placeholder="Übung suchen …" aria-label="Übung suchen"><span id="exercise-count" class="muted small"></span></div><div id="exercise-library" class="exercise-list"></div></div>
+      </section>
+
+      <section class="view" id="view-history">
+        <div class="page-intro"><div><div class="eyebrow">ALLE EINHEITEN</div><h2>Trainingsverlauf</h2><p class="muted">Vergleiche Volumen, Dauer und Leistungen über die Zeit.</p></div><div class="history-total" id="history-total"></div></div>
+        <div class="stat-grid" id="history-stats"></div>
+        <div class="panel"><div class="panel-head"><div><div class="eyebrow">ARCHIV</div><h3>Abgeschlossene Workouts</h3></div><select id="history-filter" aria-label="Verlauf filtern"><option value="all">Alle Einheiten</option><option value="30">Letzte 30 Tage</option><option value="90">Letzte 90 Tage</option></select></div><div id="history-list" class="history-list"></div></div>
+        <div class="panel chart-panel"><div class="panel-head"><div><div class="eyebrow">KRAFTENTWICKLUNG</div><h3>Übungsprogression</h3></div><select id="progress-exercise" aria-label="Übung auswählen"></select></div><div class="chart-wrap" id="exercise-progress-chart"></div><div class="progress-foot" id="exercise-progress-foot"></div></div>
+      </section>
+
+      <section class="view" id="view-weight">
+        <div class="page-intro"><div><div class="eyebrow">KÖRPERDATEN</div><h2>Körpergewicht</h2><p class="muted">Behalte deinen Trend im Blick – einzelne Schwankungen sind normal.</p></div><button class="primary-btn" id="add-weight">＋ Gewicht eintragen</button></div>
+        <div class="stat-grid" id="weight-stats"></div>
+        <div class="panel chart-panel"><div class="panel-head"><div><div class="eyebrow">VERLAUF</div><h3>Gewicht über Zeit</h3></div><select id="weight-range" aria-label="Zeitraum"><option value="all">Gesamter Zeitraum</option><option value="90">90 Tage</option><option value="30">30 Tage</option></select></div><div class="chart-wrap tall-chart" id="weight-chart"></div><div class="legend-row"><span><i class="legend-dot lime"></i>Messwert</span><span><i class="legend-line"></i>Gleitender Trend</span></div></div>
+        <div class="panel"><div class="panel-head"><div><div class="eyebrow">MESSWERTE</div><h3>Letzte Einträge</h3></div><button class="text-btn" data-goto="settings">Daten importieren ↗</button></div><div id="weight-table"></div></div>
+      </section>
+
+      <section class="view" id="view-nutrition">
+        <div class="page-intro"><div><div class="eyebrow">ENERGIE & MAKROS</div><h2>Ernährung</h2><p class="muted">MyFitnessPal bleibt dein Ernährungstagebuch. Hier landen die Tageswerte.</p></div><button class="primary-btn" id="add-nutrition">＋ Tageswerte</button></div>
+        <div class="nutrition-date-row"><label for="nutrition-date">Tag auswählen</label><input type="date" id="nutrition-date"></div>
+        <div class="stat-grid" id="nutrition-stats"></div>
+        <div class="nutrition-grid"><div class="panel"><div class="panel-head"><div><div class="eyebrow">MAKROVERTEILUNG</div><h3>Heute im Überblick</h3></div></div><div id="macro-chart" class="macro-chart"></div></div><div class="panel"><div class="panel-head"><div><div class="eyebrow">LETZTE 7 TAGE</div><h3>Kalorienverlauf</h3></div></div><div class="chart-wrap compact-chart" id="calorie-chart"></div></div></div>
+        <div class="panel"><div class="panel-head"><div><div class="eyebrow">TAGESPROTOKOLL</div><h3>Deine letzten Tage</h3></div><button class="text-btn" data-goto="settings">MyFitnessPal-Import ↗</button></div><div id="nutrition-table"></div></div>
+      </section>
+
+      <section class="view" id="view-settings">
+        <div class="page-intro"><div><div class="eyebrow">DATEN & PERSONALISIERUNG</div><h2>Einstellungen</h2><p class="muted">Importiere deine bisherigen Daten und sichere dein Archiv.</p></div></div>
+        <div class="settings-grid">
+          <article class="panel"><div class="eyebrow">DATEN IMPORTIEREN</div><h3>Bestehende Daten übernehmen</h3><p class="muted small">CSV-Dateien aus MyFitnessPal oder Beurer und Workout-CSV-Dateien können eingelesen werden. Die App versucht, Spalten automatisch zu erkennen.</p>
+            <div class="import-option"><div class="import-icon">↗</div><div><strong>MyFitnessPal – Ernährung</strong><small>CSV mit Datum, Kalorien, Protein, Kohlenhydraten und Fett.</small></div><button class="secondary-btn" id="import-nutrition">CSV wählen</button></div>
+            <div class="import-option"><div class="import-icon">⌁</div><div><strong>Beurer – Gewicht</strong><small>CSV-Export aus HealthManager Pro.</small></div><button class="secondary-btn" id="import-weight">CSV wählen</button></div>
+            <div class="import-option"><div class="import-icon">♥</div><div><strong>Apple Health – Gewicht & Ernährung</strong><small>export.xml aus dem Health-Export-ZIP. Liest Beurer-Gewicht und MFP-Makros, sofern diese in Apple Health gespeichert sind.</small></div><button class="secondary-btn" id="import-health">XML wählen</button></div>
+            <div class="import-option"><div class="import-icon">▣</div><div><strong>Everfit – Workouts</strong><small>CSV mit Datum, Übung, Sätzen, Wiederholungen und Gewicht. Ohne Export: manuell nachtragen.</small></div><button class="secondary-btn" id="import-workouts">CSV wählen</button></div>
+            <input type="file" id="csv-file" accept=".csv,text/csv,.txt" hidden>
+            <input type="file" id="health-file" accept=".xml,text/xml,application/xml" hidden>
+            <div class="notice"><strong>Hinweis zu Everfit:</strong> Da du kein Everfit Premium nutzt, ist ein vollständiger automatischer Import nicht garantiert. Falls Everfit keine CSV-Datei bereitstellt, können Workouts hier neu angelegt oder manuell als abgeschlossene Einheit nachgetragen werden.</div>
+          </article>
+          <article class="panel"><div class="eyebrow">BACKUP & TRANSFER</div><h3>Deine Daten gehören dir</h3><p class="muted small">Exportiere ein vollständiges Backup oder spiele ein früheres Backup wieder ein.</p><button class="wide-btn" id="export-backup">↓ Komplettes Backup herunterladen (.json)</button><button class="wide-btn" id="import-backup">↑ Backup wiederherstellen</button><input type="file" id="backup-file" accept=".json,application/json" hidden><button class="wide-btn" id="export-workouts-csv">↓ Workouts als CSV exportieren</button><div class="notice">Deine Daten werden aktuell lokal in diesem Browser gespeichert. Für automatische Synchronisierung zwischen iPhone und PC wird später ein Cloud-Konto benötigt. Bis dahin kannst du das JSON-Backup auf beiden Geräten importieren.</div></article>
+          <article class="panel"><div class="eyebrow">PROFIL</div><h3>Deine Ziele</h3><div class="form-grid"><label>Gewichtsziel (kg)<input id="goal-weight" type="number" min="1" max="300" step="0.1" placeholder="z. B. 60"></label><label>Kalorienziel (kcal)<input id="goal-calories" type="number" min="500" max="10000" step="50" placeholder="z. B. 2900"></label><label>Proteinziel (g)<input id="goal-protein" type="number" min="0" max="500" step="5" placeholder="z. B. 120"></label></div><button class="primary-btn" id="save-goals">Ziele speichern</button></article>
+          <article class="panel danger-panel"><div class="eyebrow">DATENVERWALTUNG</div><h3>Lokale Daten löschen</h3><p class="muted small">Löscht alle Workouts, Pläne, Übungen, Gewichts- und Ernährungsdaten aus diesem Browser. Exportiere vorher ein Backup.</p><button class="danger-btn" id="reset-data">Alle Daten zurücksetzen</button></article>
+        </div>
+        <div class="panel about-panel"><div class="brand-mark">L</div><div><strong>LiftLog · Version 1.0</strong><p class="muted small">Kostenlose, lokale Trainings-App. Keine Werbung, keine Analyse-Tracker, keine kostenpflichtigen APIs.</p></div><span class="small-pill">PWA READY</span></div>
+      </section>
+
+      <footer class="footer-note">LIFTLOG <span>·</span> DEIN PROGRESS. DEIN TEMPO.</footer>
+    </main>
+  </div>
+
+  <nav class="mobile-nav" aria-label="Mobile Navigation">
+    <button class="active" data-view="dashboard"><span>◫</span>Home</button><button data-view="training"><span>▣</span>Training</button><button data-view="history"><span>◷</span>Verlauf</button><button data-view="weight"><span>⌁</span>Gewicht</button><button data-view="nutrition"><span>◉</span>Ernährung</button>
+  </nav>
+
+  <div class="modal-backdrop" id="modal-backdrop" hidden><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-head"><h3 id="modal-title">Eintragen</h3><button class="icon-btn" id="close-modal" aria-label="Schließen">×</button></div><div id="modal-body"></div></section></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
