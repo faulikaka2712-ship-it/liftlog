@@ -301,10 +301,29 @@ function renderSettings() {
 }
 function renderCurrent() { if(currentView==='dashboard')renderDashboard();else if(currentView==='weight')renderWeight();else if(currentView==='nutrition')renderNutrition();else if(currentView==='history')renderHistory();else if(currentView==='training')renderTraining(); }
 
-// CSV parsing with quoted fields and common German/English header names.
+// Robust CSV import: handles UTF-8/UTF-16, BOMs, German decimals and title rows before the header.
+async function readImportFile(file) {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let encoding = 'utf-8';
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) encoding = 'utf-16le';
+  else if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) encoding = 'utf-16be';
+  else {
+    // Some mobile CSV exporters omit the UTF-16 BOM. Detect the alternating NUL bytes.
+    const sample = bytes.slice(0, Math.min(bytes.length, 200));
+    let evenZeros = 0, oddZeros = 0;
+    for (let i = 0; i < sample.length; i++) if (sample[i] === 0) (i % 2 ? oddZeros++ : evenZeros++);
+    if (oddZeros > sample.length / 8) encoding = 'utf-16le';
+    else if (evenZeros > sample.length / 8) encoding = 'utf-16be';
+  }
+  return new TextDecoder(encoding).decode(buffer).replace(/^\uFEFF/, '').replace(/\u0000/g, '').trim();
+}
 function parseCSV(text) {
-  const firstLine=(text.split(/\r?\n/).find(x=>x.trim())||'');
-  const delimiter=[',',';','\t'].sort((a,b)=>(firstLine.split(b).length-firstLine.split(a).length))[0];
+  text = String(text || '').replace(/^\uFEFF/, '').replace(/\u0000/g, '');
+  const sampleLines = text.split(/\r?\n/).filter(x => x.trim()).slice(0, 12);
+  const delimiters = [',', ';', '\t'];
+  const scores = delimiters.map(delim => sampleLines.reduce((sum, line) => sum + Math.max(0, line.split(delim).length - 1), 0));
+  const delimiter = delimiters[scores.indexOf(Math.max(...scores))] || ';';
   const rows=[];let row=[],cell='',quoted=false;
   for(let i=0;i<text.length;i++){
     const ch=text[i];
@@ -317,35 +336,139 @@ function parseCSV(text) {
   row.push(cell);if(row.some(v=>v.trim()))rows.push(row);
   return rows;
 }
-function normalizeHeader(value) { return String(value||'').toLocaleLowerCase('de').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,''); }
-function findColumn(headers, candidates) { const norm=headers.map(normalizeHeader);for(const candidate of candidates){const wanted=normalizeHeader(candidate);const index=norm.findIndex(h=>h===wanted||h.includes(wanted));if(index>=0)return index;}return -1; }
+function normalizeHeader(value) { return String(value||'').replace(/^\uFEFF/, '').toLocaleLowerCase('de').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,''); }
+function findColumn(headers, candidates) {
+  const norm=headers.map(normalizeHeader);
+  for(const candidate of candidates){
+    const wanted=normalizeHeader(candidate);
+    const index=norm.findIndex(h=>h===wanted || h.includes(wanted));
+    if(index>=0)return index;
+  }
+  return -1;
+}
+function detectHeaderRow(rows, type) {
+  const limit=Math.min(rows.length, 20);
+  for(let i=0;i<limit;i++){
+    const headers=rows[i].map(v=>String(v||'').trim());
+    if(type==='weight' && findColumn(headers,['weight','gewicht','bodyweight','body weight','body mass','korpergewicht','körpergewicht','gewichtswert','weightkg','gewichtkg'])>=0) return i;
+    if(type==='workouts' && findColumn(headers,['exercise','uebung','übung','exercise name','bewegung','übungname'])>=0) return i;
+    if(type==='nutrition' && [findColumn(headers,['calories','kcal','kalorien','energy']),findColumn(headers,['protein','proteing']),findColumn(headers,['carbs','carbohydrates','kohlenhydrate']),findColumn(headers,['fat','fett'])].some(x=>x>=0)) return i;
+  }
+  return 0;
+}
+function parseImportNumber(value) {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : 0;
+  let s=String(value??'').trim().replace(/[\s\u00a0]/g,'').replace(/(kg|kcal|g)$/i,'').replace(/[^0-9,.'+\-]/g,'');
+  if(!s)return 0;
+  const comma=s.lastIndexOf(','), dot=s.lastIndexOf('.');
+  if(comma>=0 && dot>=0){
+    if(comma>dot)s=s.replace(/\./g,'').replace(',','.');
+    else s=s.replace(/,/g,'');
+  } else if(comma>=0) s=s.replace(',','.');
+  const parsed=Number(s);
+  return Number.isFinite(parsed)?parsed:0;
+}
 function parseDateValue(value) {
   const s=String(value||'').trim();if(!s)return today();
   if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(0,10);
   let m=s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/);if(m){let y=Number(m[3]);if(y<100)y+=2000;return `${y}-${String(m[2]).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`;}
   const d=new Date(s);return Number.isNaN(d.getTime())?today():d.toISOString().slice(0,10);
 }
-function importCSV(type, text) {
-  const rows=parseCSV(text);if(rows.length<2){toast('Die CSV-Datei enthält keine Datenzeilen.');return;}
-  const headers=rows[0];const data=rows.slice(1);let count=0;
+function fileDateHint(name) {
+  const s=String(name||'');
+  const iso=s.match(/(20\d{2})[-_.](\d{1,2})[-_.](\d{1,2})/);
+  if(iso)return `${iso[1]}-${String(iso[2]).padStart(2,'0')}-${String(iso[3]).padStart(2,'0')}`;
+  const de=s.match(/(\d{1,2})[._-](\d{1,2})[._-](20\d{2})/);
+  if(de)return `${de[3]}-${String(de[2]).padStart(2,'0')}-${String(de[1]).padStart(2,'0')}`;
+  return today();
+}
+function workoutExerciseSignature(ex) {
+  return (ex.sets||[]).map(s=>`${parseImportNumber(s.weight)}x${parseImportNumber(s.reps)}`).join('|');
+}
+function importCSV(type, text, options={}) {
+  const rows=parseCSV(text);
+  if(rows.length<2)return {count:0,error:'Die CSV-Datei enthält keine Datenzeilen.'};
+  const headerRow=detectHeaderRow(rows,type);
+  const headers=(rows[headerRow]||[]).map(v=>String(v||'').trim());
+  const data=rows.slice(headerRow+1);
+  let count=0;
   if(type==='weight'){
-    const dateCol=findColumn(headers,['date','datum','measurementdate','timestamp','time']);const weightCol=findColumn(headers,['weight','gewicht','bodyweight','mass']);
-    if(weightCol<0){toast('Gewichtsspalte nicht erkannt. Erwartet: Weight oder Gewicht.');return;}
-    data.forEach(row=>{const weight=num(row[weightCol]);if(weight>0){upsertWeight({date:parseDateValue(row[dateCol>=0?dateCol:0]),weight,source:'Beurer CSV'});count++;}});
+    const dateCol=findColumn(headers,['date','datum','measurementdate','timestamp','time','messdatum','messzeitpunkt','createdat']);
+    let weightCol=findColumn(headers,['weight','gewicht','bodyweight','body weight','body mass','korpergewicht','körpergewicht','gewichtswert','weightkg','gewichtkg','gewicht in kg','weight in kg','masskg']);
+    const valueCol=findColumn(headers,['value','wert','messwert','measurementvalue']);
+    const unitCol=findColumn(headers,['unit','einheit']);
+    const typeCol=findColumn(headers,['category','kategorie','type','typ','messart']);
+    // Some reports export a generic Value/Wert column and identify the measurement by category or unit.
+    if(weightCol<0 && valueCol>=0 && unitCol>=0 && data.some(row=>/kg/i.test(String(row[unitCol]||'')))) weightCol=valueCol;
+    if(weightCol<0 && valueCol>=0 && typeCol>=0 && data.some(row=>/gewicht|weight|body.?mass/i.test(String(row[typeCol]||'')))) weightCol=valueCol;
+    if(weightCol<0){
+      const sample=rows.slice(0,Math.min(6,rows.length)).map(r=>r.join(' | ')).join(' / ');
+      return {count:0,error:`Gewichtsspalte nicht erkannt. Erkannte Kopfzeile: ${headers.join(' | ')||'keine'}. Erste CSV-Zeilen: ${sample.slice(0,280)}`};
+    }
+    data.forEach(row=>{
+      if(typeCol>=0 && !/gewicht|weight|body.?mass/i.test(String(row[typeCol]||''))) return;
+      if(unitCol>=0 && String(row[unitCol]||'').trim() && !/kg/i.test(String(row[unitCol]))) return;
+      const weight=parseImportNumber(row[weightCol]);
+      if(weight>0 && weight<500){
+        const date=parseDateValue(row[dateCol>=0?dateCol:0]);
+        upsertWeight({date,weight,source:'Beurer CSV'});count++;
+      }
+    });
+    if(!count)return {count:0,error:'Die Gewichtsspalte wurde gefunden, aber es wurden keine gültigen Gewichtszeilen erkannt. Prüfe, ob Werte und Datum in derselben Tabelle stehen.'};
   } else if(type==='nutrition'){
     const dateCol=findColumn(headers,['date','datum','day']);const kcalCol=findColumn(headers,['calories','kcal','kalorien','energy']);const pCol=findColumn(headers,['protein','proteing']);const cCol=findColumn(headers,['carbs','carbohydrates','kohlenhydrate','carbohydrateg']);const fCol=findColumn(headers,['fat','fett','fatg']);
-    if([kcalCol,pCol,cCol,fCol].every(column=>column<0)){toast('Kalorien- oder Makrospalten nicht erkannt.');return;}
+    if([kcalCol,pCol,cCol,fCol].every(column=>column<0))return {count:0,error:'Kalorien- oder Makrospalten nicht erkannt.'};
     const dailyTotals=new Map();
-    data.forEach(row=>{const date=parseDateValue(row[dateCol>=0?dateCol:0]);if(!dailyTotals.has(date))dailyTotals.set(date,{date,calories:0,protein:0,carbs:0,fat:0,source:'MyFitnessPal CSV'});const entry=dailyTotals.get(date);entry.calories+=kcalCol>=0?num(row[kcalCol]):0;entry.protein+=pCol>=0?num(row[pCol]):0;entry.carbs+=cCol>=0?num(row[cCol]):0;entry.fat+=fCol>=0?num(row[fCol]):0;});
+    data.forEach(row=>{const date=parseDateValue(row[dateCol>=0?dateCol:0]);if(!dailyTotals.has(date))dailyTotals.set(date,{date,calories:0,protein:0,carbs:0,fat:0,source:'MyFitnessPal CSV'});const entry=dailyTotals.get(date);entry.calories+=kcalCol>=0?parseImportNumber(row[kcalCol]):0;entry.protein+=pCol>=0?parseImportNumber(row[pCol]):0;entry.carbs+=cCol>=0?parseImportNumber(row[cCol]):0;entry.fat+=fCol>=0?parseImportNumber(row[fCol]):0;});
     dailyTotals.forEach(entry=>{upsertNutrition(entry);count++;});
   } else if(type==='workouts'){
-    const dateCol=findColumn(headers,['date','datum','workoutdate','completedat']);const exerciseCol=findColumn(headers,['exercise','uebung','übung','exercise name','name']);const weightCol=findColumn(headers,['weight','gewicht','load']);const repsCol=findColumn(headers,['reps','repetitions','wiederholungen','rep']);const setsCol=findColumn(headers,['sets','satze','sätze']);const nameCol=findColumn(headers,['workout','workoutname','plan']);
-    if(exerciseCol<0){toast('Übungsspalte nicht erkannt. Erwartet: Exercise oder Übung.');return;}
+    const dateCol=findColumn(headers,['date','datum','workoutdate','completedat','startdate','training date']);const exerciseCol=findColumn(headers,['exercise','uebung','übung','exercise name','name','bewegung']);const weightCol=findColumn(headers,['weight','gewicht','load','kg']);const repsCol=findColumn(headers,['reps','repetitions','wiederholungen','rep']);const setsCol=findColumn(headers,['sets','satze','sätze','set count']);const nameCol=findColumn(headers,['workout','workoutname','plan','session','workout title']);
+    if(exerciseCol<0)return {count:0,error:'Übungsspalte nicht erkannt. Erwartet: Exercise oder Übung.'};
     const grouped=new Map();
-    data.forEach(row=>{const date=parseDateValue(row[dateCol>=0?dateCol:0]);const exercise=String(row[exerciseCol]||'').trim();if(!exercise)return;const key=date;let w=grouped.get(key);if(!w){w={id:uid(),name:nameCol>=0?(row[nameCol]||'Importiertes Workout'):'Importiertes Workout',date,createdAt:new Date().toISOString(),duration:0,exercises:[]};grouped.set(key,w);}let ex=w.exercises.find(x=>x.name===exercise);if(!ex){let found=state.exercises.find(x=>x.name.toLowerCase()===exercise.toLowerCase());if(!found){found={id:uid(),name:exercise,muscle:'Import',equipment:'Importiert',custom:true};state.exercises.push(found);}ex={exerciseId:found.id,name:exercise,muscle:found.muscle,sets:[]};w.exercises.push(ex);}const reps=repsCol>=0?num(row[repsCol]):0,weight=weightCol>=0?num(row[weightCol]):0,sets=setsCol>=0?Math.max(1,Math.round(num(row[setsCol]))):1;for(let i=0;i<sets;i++)ex.sets.push({weight,reps,done:true});});
-    grouped.forEach(w=>{state.workouts.push(w);count++;});
+    data.forEach(row=>{
+      const date=dateCol>=0?parseDateValue(row[dateCol]):fileDateHint(options.sourceName);
+      const exercise=String(row[exerciseCol]||'').trim();if(!exercise)return;
+      const workoutName=(nameCol>=0?String(row[nameCol]||'').trim():'') || String(options.sourceName||'').replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ').trim() || 'Importiertes Workout';
+      const key=`${date}::${workoutName}`;
+      let w=grouped.get(key);if(!w){w={id:uid(),name:workoutName,date,createdAt:new Date().toISOString(),duration:0,exercises:[]};grouped.set(key,w);}
+      let ex=w.exercises.find(x=>x.name===exercise);
+      if(!ex){let found=state.exercises.find(x=>x.name.toLowerCase()===exercise.toLowerCase());if(!found){found={id:uid(),name:exercise,muscle:'Import',equipment:'Importiert',custom:true};state.exercises.push(found);}ex={exerciseId:found.id,name:exercise,muscle:found.muscle,sets:[]};w.exercises.push(ex);}
+      const reps=repsCol>=0?parseImportNumber(row[repsCol]):0,weight=weightCol>=0?parseImportNumber(row[weightCol]):0,sets=setsCol>=0?Math.max(1,Math.round(parseImportNumber(row[setsCol]))):1;
+      for(let i=0;i<sets;i++)ex.sets.push({weight,reps,done:true});
+    });
+    grouped.forEach(incoming=>{
+      const existing=state.workouts.find(w=>w.date===incoming.date && w.name===incoming.name);
+      if(!existing){state.workouts.push(incoming);count++;return;}
+      let changed=false;
+      incoming.exercises.forEach(newEx=>{
+        let oldEx=(existing.exercises||[]).find(x=>x.name.toLowerCase()===newEx.name.toLowerCase());
+        if(!oldEx){existing.exercises.push(newEx);changed=true;return;}
+        const oldSig=workoutExerciseSignature(oldEx),newSig=workoutExerciseSignature(newEx);
+        if(oldSig!==newSig){oldEx.sets.push(...newEx.sets);changed=true;}
+      });
+      if(changed)count++;
+    });
   }
-  saveState();renderCurrent();toast(`${count} ${type==='weight'?'Gewichtswerte':type==='nutrition'?'Ernährungstage':'Workouts'} importiert.`);
+  saveState();renderCurrent();
+  return {count,error:null};
+}
+async function importCSVFiles(type, files) {
+  const picked=[...files]; if(!picked.length)return;
+  let total=0;const errors=[];
+  for(const file of picked){
+    try{
+      const text=await readImportFile(file);
+      const result=importCSV(type,text,{sourceName:file.name});
+      total+=result.count;
+      if(result.error)errors.push(`${file.name}: ${result.error}`);
+    }catch(error){errors.push(`${file.name}: Datei konnte nicht gelesen werden.`);}
+  }
+  const label=type==='weight'?'Gewichtswerte':type==='nutrition'?'Ernährungstage':'Workouts';
+  if(total)toast(`${total} ${label} aus ${picked.length} Datei(en) importiert.`);
+  if(errors.length){
+    const details=errors.slice(0,4).join('\n\n');
+    window.alert(`Einige Dateien konnten nicht importiert werden:\n\n${details}${errors.length>4?`\n\n… und ${errors.length-4} weitere.`:''}`);
+  }
 }
 
 function importAppleHealthXML(text) {
@@ -418,8 +541,8 @@ $('#export-backup').addEventListener('click',exportBackup);$('#import-backup').a
 $('#reset-data').addEventListener('click',()=>{if(confirm('Wirklich ALLE LiftLog-Daten auf diesem Gerät löschen? Dieser Schritt kann nicht rückgängig gemacht werden.')){state=freshState();saveState();renderCurrent();toast('Lokale Daten zurückgesetzt.');}});
 function requestImport(type){pendingImportType=type;$('#csv-file').click();}
 $('#import-nutrition').addEventListener('click',()=>requestImport('nutrition'));$('#import-weight').addEventListener('click',()=>requestImport('weight'));$('#import-workouts').addEventListener('click',()=>requestImport('workouts'));
-$('#import-health').addEventListener('click',()=>$('#health-file').click());$('#health-file').addEventListener('change',e=>{const file=e.target.files[0];if(file)file.text().then(importAppleHealthXML).catch(()=>toast('Apple-Health-Export konnte nicht gelesen werden.'));e.target.value='';});
-$('#csv-file').addEventListener('change',e=>{const file=e.target.files[0];if(file&&pendingImportType)file.text().then(text=>importCSV(pendingImportType,text)).catch(()=>toast('CSV-Datei konnte nicht gelesen werden.'));e.target.value='';});
+$('#import-health').addEventListener('click',()=>$('#health-file').click());$('#health-file').addEventListener('change',e=>{const file=e.target.files[0];if(file)readImportFile(file).then(importAppleHealthXML).catch(()=>toast('Apple-Health-Export konnte nicht gelesen werden.'));e.target.value='';});
+$('#csv-file').addEventListener('change',e=>{const files=e.target.files;if(files?.length&&pendingImportType)importCSVFiles(pendingImportType,files);e.target.value='';});
 // Add a simple historical-entry shortcut in the history page header.
 const historyIntro=$('#view-history .page-intro');const manualButton=document.createElement('button');manualButton.className='secondary-btn';manualButton.textContent='＋ Manuell nachtragen';manualButton.addEventListener('click',manualWorkoutModal);historyIntro.querySelector('div').appendChild(manualButton);
 

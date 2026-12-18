@@ -8,9 +8,9 @@ Eine kostenlose, mobiloptimierte Fitness-Web-App (PWA) für iPhone und Windows-P
 - Trainingspläne erstellen, bearbeiten und starten
 - Übungskatalog mit eigenen Übungen
 - Workout-Verlauf, Trainingsvolumen, Bestwerte und Übungsprogression
-- Körpergewicht manuell erfassen und als CSV importieren (z. B. Beurer HealthManager Pro)
+- Körpergewicht manuell erfassen und Beurer-CSV importieren (UTF-8/UTF-16, BOM, deutsche Dezimalzahlen und Kopfzeilen nach Titelzeilen werden unterstützt)
 - Ernährungstage mit Kalorien, Protein, Kohlenhydraten und Fett manuell erfassen oder CSV importieren (z. B. MyFitnessPal-Export)
-- CSV-Import für Workout-Zeilen und manuelles Nachtragen älterer Everfit-Einheiten
+- Sammelimport mehrerer Workout-CSV-Dateien in einem Dateiauswahl-Schritt; manuelles Nachtragen älterer Everfit-Einheiten
 - JSON-Backup und CSV-Export
 - Responsive Darstellung und Offline-Modus nach erstem Laden über HTTPS/localhost
 
@@ -33,7 +33,7 @@ In MyFitnessPal auf dem iPhone: Einstellungen → Teilen & Privatsphäre → Hea
 
 - **Beurer:** In HealthManager Pro die Messwerte als CSV exportieren. In LiftLog unter Einstellungen → Beurer – Gewicht → CSV wählen. Alternativ kann `export.xml` aus dem Apple-Health-Export importiert werden, sofern HealthManager Pro die Waagenwerte nach Apple Health schreibt.
 - **MyFitnessPal:** Ernährung bleibt in MyFitnessPal. Importiere eine passende CSV mit Datum und Kalorien/Makros oder `export.xml` aus Apple Health, sofern MyFitnessPal seine Nährwerte dorthin schreibt. Für Apple Health: ZIP exportieren, entpacken und die Datei `export.xml` in LiftLog auswählen. Der Import summiert Kalorien, Protein, Kohlenhydrate und Fett je Tag.
-- **Everfit:** Importiere eine CSV mit Datum, Übung, Gewicht und Wiederholungen. Bei mehreren Sätzen kann jede Satzzeile separat vorhanden sein. Falls Everfit ohne Premium keinen passenden Export anbietet, nutze „Manuell nachtragen“ im Trainingsverlauf.
+- **Everfit:** Unter Einstellungen kannst du mehrere Workout-CSV-Dateien gleichzeitig auswählen (Strg/Shift im Dateifenster). LiftLog importiert sie nacheinander. Everfit dokumentiert für Client-Workouts den Export einzelner Workouts als PDF; einen offiziellen CSV-Massenexport für deinen Tarif konnte ich nicht verifizieren. PDF-Import ist in dieser Version noch nicht enthalten. Dafür bitte ein anonymisiertes Beispiel-PDF bereitstellen, damit die Textstruktur zuverlässig unterstützt werden kann. Einzelne Sätze sollten in CSV jeweils als eigene Zeile mit Datum, Workout, Exercise, Weight und Reps stehen.
 
 ## Wichtige Einschränkung: Synchronisierung
 
@@ -45,7 +45,7 @@ Die App sendet deine Daten nicht an einen Server. Es gibt keine Analytics oder W
 
 ## CSV-Vorlagen
 
-Im Unterordner `templates` liegen einfache Vorlagen für Gewichte, Tagesernährung und Workout-Satzdaten. Bei Workout-Importen am besten eine Zeile pro Satz verwenden: `date;workout;exercise;weight;reps`.
+Der Beurer-Import sucht in den ersten 20 Zeilen nach einer passenden Kopfzeile und unterstützt unter anderem „Gewicht“, „Gewicht (kg)“, „Körpergewicht“ und „Body Weight“. Im Unterordner `templates` liegen einfache Vorlagen für Gewichte, Tagesernährung und Workout-Satzdaten. Bei Workout-Importen am besten eine Zeile pro Satz verwenden: `date;workout;exercise;weight;reps`.
 
 ## Dateien
 
