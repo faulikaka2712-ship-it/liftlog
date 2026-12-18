@@ -1,55 +1,33 @@
-# LiftLog – Training & Progress
+# LiftLog – Training & Progress (Version 1.2)
 
-Eine kostenlose, mobiloptimierte Fitness-Web-App (PWA) für iPhone und Windows-PC. Keine externen Datenbanken, kein Login und keine kostenpflichtigen APIs in dieser ersten Version.
+Kostenlose, mobiloptimierte Fitness-Web-App (PWA) für iPhone und Windows-PC. Daten bleiben lokal im Browser; es gibt keine kostenpflichtigen APIs.
 
-## Enthaltene Funktionen
+## Neue Importfunktionen in 1.2
 
-- Live-Workout-Tracking mit Übungen, Sätzen, Gewicht, Wiederholungen, Erledigt-Status und Satzpausen-Timer
-- Trainingspläne erstellen, bearbeiten und starten
-- Übungskatalog mit eigenen Übungen
-- Workout-Verlauf, Trainingsvolumen, Bestwerte und Übungsprogression
-- Körpergewicht manuell erfassen und Beurer-CSV importieren (UTF-8/UTF-16, BOM, deutsche Dezimalzahlen und Kopfzeilen nach Titelzeilen werden unterstützt)
-- Ernährungstage mit Kalorien, Protein, Kohlenhydraten und Fett manuell erfassen oder CSV importieren (z. B. MyFitnessPal-Export)
-- Sammelimport mehrerer Workout-CSV-Dateien in einem Dateiauswahl-Schritt; manuelles Nachtragen älterer Everfit-Einheiten
-- JSON-Backup und CSV-Export
-- Responsive Darstellung und Offline-Modus nach erstem Laden über HTTPS/localhost
+- **Beurer HealthManager Pro CSV:** erweiterte Erkennung deutscher/englischer Spalten, Gewichtseinheiten, Datumsfelder, UTF-8/UTF-16 und unterschiedliche Trennzeichen. Wenn das Format nicht automatisch erkannt wird, öffnet sich eine Spaltenzuordnung, in der Gewicht, Datum und optionale Einheit ausgewählt werden können.
+- **MyGymTrack JSON:** Import von JSON-Backups/Workout-Exporten. Der Import sucht in verschachtelten JSON-Strukturen nach Trainingseinheiten, Übungen und Sätzen, liest gebräuchliche Feldnamen für Datum, Gewicht und Wiederholungen, konvertiert lb nach kg und überspringt identische Duplikate.
+- **MyFitnessPal:** Ernährung bleibt separat über CSV oder Apple-Health-XML importierbar.
 
-## Start auf Windows
+## Update über GitHub Pages
 
-1. ZIP entpacken.
-2. Für einen schnellen Test `index.html` doppelklicken.
-3. Für PWA-/Offline-Funktionen im Ordner ein Terminal öffnen und `python -m http.server 8000` starten.
-4. Im Browser `http://localhost:8000` öffnen.
+1. Zuerst LiftLog in deinem Browser öffnen und unter Einstellungen → Komplettes Backup herunterladen.
+2. GitHub-Repository öffnen → Add file → Upload files.
+3. Die aktualisierten Dateien `index.html`, `app.js`, `styles.css`, `manifest.json`, `sw.js`, `icon.svg`, `icon-192.png`, `icon-512.png` sowie `templates/` direkt im Repository-Hauptverzeichnis hochladen und vorhandene Dateien ersetzen.
+4. Commit changes drücken. GitHub Pages aktualisiert die Website.
+5. PC: `Strg + F5`. iPhone: LiftLog schließen, Safari-Seite neu laden und die Home-Bildschirm-App erneut öffnen. Wenn noch die alte Version sichtbar ist, die PWA einmal online öffnen und neu laden, damit der Service Worker Version 1.2 lädt.
+6. Unter Einstellungen das zuvor heruntergeladene Backup bei Bedarf wiederherstellen. Das Backup nur in LiftLog importieren, nicht auf GitHub hochladen.
 
-## Auf dem iPhone installieren
+## Beurer-Export
 
-Die App muss über eine HTTPS-Adresse erreichbar sein, damit Safari sie als PWA installieren und den Offline-Modus nutzen kann. Kostenlose Möglichkeit: den Ordner als statische Website auf GitHub Pages veröffentlichen (öffentliches Repository im Free-Tarif). Danach die HTTPS-Seite in Safari öffnen → Teilen → „Zum Home-Bildschirm“. GitHub Pages veröffentlicht die Website öffentlich; veröffentliche dort nur die App-Dateien, niemals persönliche Daten oder Backups.
+In HealthManager Pro Messwerte/Chronik öffnen → alle Messungen anzeigen → Menü (drei Punkte) → Export → Zeitraum wählen → ausschließlich „Gewicht“ auswählen → CSV → über Teilen in Dateien sichern. In LiftLog Einstellungen → Beurer – Gewicht → CSV wählen. Falls die automatische Erkennung scheitert, im Zuordnungsfenster Kopfzeile, Gewichtsspalte und Datumsspalte auswählen.
 
-## MyFitnessPal mit Apple Health verbinden
+## MyGymTrack-Export
 
-In MyFitnessPal auf dem iPhone: Einstellungen → Teilen & Privatsphäre → HealthKit-Freigabe aktivieren und die gewünschten Kategorien freigeben. Danach kannst du in Apple Health „Alle Gesundheitsdaten exportieren“, das ZIP entpacken und `export.xml` in LiftLog importieren. Beachte: MyFitnessPal überträgt laut eigener Hilfe nur Daten, die nach dem Verbinden neu protokolliert werden; ältere Einträge werden nicht rückwirkend nach Apple Health übertragen.
+In MyGymTrack in Einstellungen/Profil nach Export, Backup oder Daten exportieren suchen und den vollständigen Trainingsverlauf als JSON in „Dateien“ sichern. In LiftLog Einstellungen → MyGymTrack – Workouts → JSON wählen. Wähle den vollständigen Workout-Verlauf/Backup, nicht nur Trainingspläne. Die genaue Menübezeichnung kann sich je nach App-Version unterscheiden.
 
-## Datenübernahme
+## Hinweise
 
-- **Beurer:** In HealthManager Pro die Messwerte als CSV exportieren. In LiftLog unter Einstellungen → Beurer – Gewicht → CSV wählen. Alternativ kann `export.xml` aus dem Apple-Health-Export importiert werden, sofern HealthManager Pro die Waagenwerte nach Apple Health schreibt.
-- **MyFitnessPal:** Ernährung bleibt in MyFitnessPal. Importiere eine passende CSV mit Datum und Kalorien/Makros oder `export.xml` aus Apple Health, sofern MyFitnessPal seine Nährwerte dorthin schreibt. Für Apple Health: ZIP exportieren, entpacken und die Datei `export.xml` in LiftLog auswählen. Der Import summiert Kalorien, Protein, Kohlenhydrate und Fett je Tag.
-- **Everfit:** Unter Einstellungen kannst du mehrere Workout-CSV-Dateien gleichzeitig auswählen (Strg/Shift im Dateifenster). LiftLog importiert sie nacheinander. Everfit dokumentiert für Client-Workouts den Export einzelner Workouts als PDF; einen offiziellen CSV-Massenexport für deinen Tarif konnte ich nicht verifizieren. PDF-Import ist in dieser Version noch nicht enthalten. Dafür bitte ein anonymisiertes Beispiel-PDF bereitstellen, damit die Textstruktur zuverlässig unterstützt werden kann. Einzelne Sätze sollten in CSV jeweils als eigene Zeile mit Datum, Workout, Exercise, Weight und Reps stehen.
-
-## Wichtige Einschränkung: Synchronisierung
-
-Diese erste Version speichert Daten lokal im Browser bzw. auf dem jeweiligen Gerät. iPhone und Windows-PC teilen daher noch keinen gemeinsamen Datenbestand. Nutze bis zur Einrichtung eines Cloud-Backends Einstellungen → Komplettes Backup herunterladen und importiere diese JSON-Datei auf dem anderen Gerät. Echte automatische Gerätesynchronisierung benötigt ein Cloud-Backend und ein Benutzerkonto; das ist absichtlich noch nicht aktiviert.
-
-## Datenschutz & Sicherheit
-
-Die App sendet deine Daten nicht an einen Server. Es gibt keine Analytics oder Werbetracker. Die Daten bleiben im Browser-Speicher des jeweiligen Geräts. Lösche Browserdaten nicht, bevor du ein Backup erstellt hast.
-
-## CSV-Vorlagen
-
-Der Beurer-Import sucht in den ersten 20 Zeilen nach einer passenden Kopfzeile und unterstützt unter anderem „Gewicht“, „Gewicht (kg)“, „Körpergewicht“ und „Body Weight“. Im Unterordner `templates` liegen einfache Vorlagen für Gewichte, Tagesernährung und Workout-Satzdaten. Bei Workout-Importen am besten eine Zeile pro Satz verwenden: `date;workout;exercise;weight;reps`.
-
-## Dateien
-
-- `index.html` – App-Struktur
-- `styles.css` – responsives Design
-- `app.js` – Tracking, Statistiken, Importe und Datenspeicherung
-- `manifest.json`, `sw.js`, `icon.svg` – PWA-Metadaten, Offline-Cache und Icon
+- Die öffentliche MyGymTrack-App-Beschreibung bestätigt das Tracking von Übungen, Sätzen, Wiederholungen und Gewichten, veröffentlicht aber keine JSON-Spezifikation. Der Parser ist deshalb tolerant; wenn ein bestimmtes Exportformat nicht erkannt wird, benötige ich eine anonymisierte Beispieldatei, um die Feldnamen exakt abzubilden.
+- Beurer dokumentiert CSV-Export mit wählbarem Zeitraum und Kategorien. Der CSV-Export ist also der richtige Weg; das tatsächliche Format kann je nach App-Version/Exportoption variieren.
+- Vor jedem Import ein Backup machen. Der Import ergänzt Daten und ersetzt nicht das vorhandene Archiv.
+- Automatische Synchronisierung zwischen PC und iPhone ist in dieser lokalen Version noch nicht aktiviert.

@@ -269,7 +269,7 @@ function renderHistory() {
   $('#history-total').textContent=`${workouts.length} Einheiten`;
   $('#history-stats').innerHTML=[renderStat('WORKOUTS GESAMT',workouts.length,'Seit Beginn erfasst','▣'),renderStat('LETZTE 30 TAGE',last30.length,'Trainingsfrequenz','◷'),renderStat('VOLUMEN · 30 TAGE',`${fmtNum(volume/1000,1)}k kg`,'Gewicht × Wiederholungen','↗'),renderStat('SÄTZE GESAMT',totalSets,'Abgehakte / dokumentierte Sätze','✓')].join('');
   const filter=$('#history-filter')?.value||'all';const visible=filter==='all'?workouts:workouts.filter(w=>dateObj(w.date)>=new Date(Date.now()-Number(filter)*86400000));
-  $('#history-list').innerHTML=visible.length?visible.map(w=>`<div class="history-row"><div class="history-date"><strong>${dateObj(w.date).getDate()}</strong><small>${dateObj(w.date).toLocaleDateString('de-DE',{month:'short'})}</small></div><div class="history-info"><strong>${esc(w.name||'Workout')}</strong><small>${(w.exercises||[]).length} Übungen · ${(w.exercises||[]).reduce((s,e)=>s+exerciseSets(e).length,0)} Sätze · ${w.duration?`${w.duration} min`:'Dauer n. a.'}</small></div><div class="history-volume">${fmtNum(workoutVolume(w))}<small>kg Volumen</small></div><button data-delete-workout="${w.id}" aria-label="Workout löschen">×</button></div>`).join(''):emptyState('Noch keine Workouts','Starte dein erstes Workout oder importiere einen Everfit-Export.','▣');
+  $('#history-list').innerHTML=visible.length?visible.map(w=>`<div class="history-row"><div class="history-date"><strong>${dateObj(w.date).getDate()}</strong><small>${dateObj(w.date).toLocaleDateString('de-DE',{month:'short'})}</small></div><div class="history-info"><strong>${esc(w.name||'Workout')}</strong><small>${(w.exercises||[]).length} Übungen · ${(w.exercises||[]).reduce((s,e)=>s+exerciseSets(e).length,0)} Sätze · ${w.duration?`${w.duration} min`:'Dauer n. a.'}</small></div><div class="history-volume">${fmtNum(workoutVolume(w))}<small>kg Volumen</small></div><button data-delete-workout="${w.id}" aria-label="Workout löschen">×</button></div>`).join(''):emptyState('Noch keine Workouts','Starte dein erstes Workout oder importiere einen MyGymTrack-Export.','▣');
   const select=$('#progress-exercise');const names=[...new Set(state.workouts.flatMap(w=>(w.exercises||[]).map(e=>e.name)))].sort();const current=select.value;
   select.innerHTML=names.length?names.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join(''):'<option value="">Noch keine Übungen</option>';
   if(names.includes(current))select.value=current;
@@ -320,9 +320,10 @@ async function readImportFile(file) {
 }
 function parseCSV(text) {
   text = String(text || '').replace(/^\uFEFF/, '').replace(/\u0000/g, '');
-  const sampleLines = text.split(/\r?\n/).filter(x => x.trim()).slice(0, 12);
+  const sampleLines = text.split(/\r?\n/).filter(x => x.trim()).slice(0, 20);
   const delimiters = [',', ';', '\t'];
-  const scores = delimiters.map(delim => sampleLines.reduce((sum, line) => sum + Math.max(0, line.split(delim).length - 1), 0));
+  const countOutsideQuotes = (line, delim) => { let quoted = false, count = 0; for (let i=0;i<line.length;i++) { if (line[i] === '"' && line[i+1] === '"' && quoted) { i++; continue; } if (line[i] === '"') quoted = !quoted; else if (line[i] === delim && !quoted) count++; } return count; };
+  const scores = delimiters.map(delim => sampleLines.reduce((sum, line) => sum + countOutsideQuotes(line, delim), 0));
   const delimiter = delimiters[scores.indexOf(Math.max(...scores))] || ';';
   const rows=[];let row=[],cell='',quoted=false;
   for(let i=0;i<text.length;i++){
@@ -385,6 +386,147 @@ function fileDateHint(name) {
 function workoutExerciseSignature(ex) {
   return (ex.sets||[]).map(s=>`${parseImportNumber(s.weight)}x${parseImportNumber(s.reps)}`).join('|');
 }
+function strictImportDate(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number' || /^\d{10,13}$/.test(String(value).trim())) {
+    const n = Number(value); const d = new Date(n < 1e12 ? n * 1000 : n);
+    return Number.isNaN(d.getTime()) ? null : `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  }
+  const s = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0,10);
+  const m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/);
+  if (m) { let y=Number(m[3]); if(y<100)y+=2000; const d=new Date(y,Number(m[2])-1,Number(m[1])); if(d.getFullYear()===y&&d.getMonth()===Number(m[2])-1&&d.getDate()===Number(m[1])) return `${y}-${String(m[2]).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`; return null; }
+  if (/^\d{5}(\.\d+)?$/.test(s) && Number(s)>=20000 && Number(s)<=60000) {
+    const d=new Date(Date.UTC(1899,11,30)+Number(s)*86400000);
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth()+1).padStart(2,'0')}-${String(d.getUTCDate()).padStart(2,'0')}`;
+  }
+  const d = new Date(s); if (Number.isNaN(d.getTime())) return null;
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function importColumnLabel(index, header) {
+  const letter = String.fromCharCode(65 + (index % 26));
+  const name = String(header ?? '').trim();
+  return name ? `${letter}: ${name}` : `${letter}: Spalte ${index+1}`;
+}
+function detectBeurerColumns(rows) {
+  const aliases = {
+    date: ['date','datum','measurementdate','messdatum','messzeitpunkt','timestamp','datetime','dateandtime','zeitpunkt','erfasstam','measurementtime'],
+    weight: ['weight','gewicht','bodyweight','bodymass','koerpergewicht','gewichtswert','gewichtkg','weightkg','gewichtinkg','weightinkg','koerpermasse','massekg','masskg','massinkg','koerpergewichtkg'],
+    value: ['value','wert','messwert','measurementvalue','measurement','result','ergebnis','reading'],
+    unit: ['unit','einheit','measurementunit','masseinheit'],
+    type: ['category','kategorie','type','typ','messart','measurementtype','messgroesse','messgröße','parameter','bezeichnung']
+  };
+  const find = (headers, list) => findColumn(headers, list);
+  let best = { row: -1, score: -1, date: -1, weight: -1, value: -1, unit: -1, type: -1 };
+  for (let r=0; r<Math.min(rows.length,60); r++) {
+    const h=(rows[r]||[]).map(x=>String(x||'').trim());
+    if (!h.length) continue;
+    // Do not mistake a data row whose category cell says 'Gewicht' for the header.
+    if (h.some(v=>strictImportDate(v)) && h.some(v=>{const n=parseImportNumber(v);return n>=20&&n<=350;})) continue;
+    const date=find(h,aliases.date), weight=find(h,aliases.weight), value=find(h,aliases.value), unit=find(h,aliases.unit), type=find(h,aliases.type);
+    let score=0;
+    if(date>=0) score+=3;
+    if(weight>=0) score+=12;
+    if(value>=0) score+=4;
+    if(unit>=0) score+=2;
+    if(type>=0) score+=2;
+    if(h.length>=2) score+=1;
+    if(score>best.score && score>=3) best={row:r,score,date,weight,value,unit,type};
+  }
+  // Header label recognition is preferred; Beurer can also export generic result/value columns.
+  if (best.row>=0 && best.weight<0 && best.value>=0) {
+    const typeText = best.type>=0 ? rows.slice(best.row+1,best.row+8).map(x=>String(x[best.type]||'')).join(' ') : '';
+    const unitText = best.unit>=0 ? rows.slice(best.row+1,best.row+8).map(x=>String(x[best.unit]||'')).join(' ') : '';
+    const weightOnlyCategory = /gewicht|weight|body.?mass|masse/i.test(typeText);
+    const kgEvidence = /kg/i.test(unitText);
+    if (weightOnlyCategory || kgEvidence) best.weight=best.value;
+  }
+  if (best.row>=0 && best.weight>=0) return best;
+
+  // Last-resort inference: only accept a column whose values consistently look like kg body mass.
+  const start = best.row>=0 ? best.row+1 : 0;
+  const width = Math.max(0,...rows.slice(start,start+40).map(r=>r.length));
+  let candidate=-1, candidateScore=0;
+  for(let c=0;c<width;c++) {
+    const head=String((rows[best.row]||[])[c]||''); const key=normalizeHeader(head);
+    if(/bmi|bodyfat|koerperfett|fat|water|wasser|muscle|muskel|bone|knochen|visceral|viszeral|pulse|puls|calorie|kcal/.test(key)) continue;
+    let valid=0, seen=0;
+    for(const row of rows.slice(start,start+60)) {
+      const raw=row[c]; if(raw===undefined||String(raw).trim()==='')continue;
+      const n=parseImportNumber(raw); if(!Number.isFinite(n))continue; seen++;
+      if(n>=20&&n<=350)valid++;
+    }
+    const score=valid*2 + (seen?valid/seen:0);
+    if(seen>=1 && valid/seen>=0.65 && score>candidateScore){candidate=c;candidateScore=score;}
+  }
+  if(candidate>=0) return {row:best.row>=0?best.row:-1,date:best.date,weight:candidate,value:-1,unit:best.unit,type:best.type};
+  return best;
+}
+function importWeightRows(rows, headerRow, weightCol, dateCol=-1, unitCol=-1, typeCol=-1, sourceName='Beurer CSV') {
+  let count=0, rejected=0;
+  const firstData=headerRow>=0?headerRow+1:0;
+  for(const row of rows.slice(firstData)) {
+    if(!row || !row.length) continue;
+    if(typeCol>=0 && row[typeCol] && !/gewicht|weight|body.?mass|masse/i.test(String(row[typeCol]))) continue;
+    const unit=unitCol>=0?String(row[unitCol]||'').trim().toLowerCase():'';
+    if(unit && !/kg|kilogram|lb|lbs|pound/.test(unit)) continue;
+    let weight=parseImportNumber(row[weightCol]);
+    if(/lb|lbs|pound/.test(unit)) weight*=0.45359237;
+    if(weight<20 || weight>350) { rejected++; continue; }
+    let date=dateCol>=0?strictImportDate(row[dateCol]):null;
+    if(!date) {
+      const possible=row.find(v=>strictImportDate(v));
+      date=possible?strictImportDate(possible):null;
+    }
+    if(!date) { rejected++; continue; }
+    upsertWeight({date,weight,source:sourceName}); count++;
+  }
+  if(count){saveState();renderCurrent();}
+  return {count,rejected};
+}
+function showBeurerColumnMapper(text, sourceName, rows) {
+  const preview=rows.slice(0,8).map((row,i)=>`<tr><td>${i+1}</td>${row.slice(0,8).map(v=>`<td>${esc(String(v??'').slice(0,40))}</td>`).join('')}</tr>`).join('');
+  const rowOptions=Array.from({length:Math.min(rows.length,30)},(_,i)=>`<option value="${i}">Zeile ${i+1}: ${(rows[i]||[]).slice(0,3).join(' · ').slice(0,65).replace(/</g,'&lt;')}</option>`).join('');
+  openModal('Beurer-CSV: Spalten zuordnen',`<p class="muted small">LiftLog konnte die Spalte nicht eindeutig automatisch erkennen. Wähle die Tabellen-Kopfzeile und die passenden Spalten. Deine CSV wird nur lokal im Browser verarbeitet.</p>
+    <form class="modal-form" id="beurer-map-form">
+      <label>Kopfzeile<select name="headerRow"><option value="-1">Keine Kopfzeile (erste Zeile enthält bereits Messwerte)</option>${rowOptions}</select></label>
+      <div class="field-row"><label>Gewichtsspalte<select name="weightCol" required></select></label><label>Datumsspalte<select name="dateCol"></select></label></div>
+      <div class="field-row"><label>Einheitsspalte (optional)<select name="unitCol"><option value="-1">Keine</option></select></label><label>Messart (optional)<select name="typeCol"><option value="-1">Keine</option></select></label></div>
+      <div class="notice small">Vorschau der ersten Zeilen:</div><div style="overflow:auto;max-height:160px"><table class="data-table"><tbody>${preview}</tbody></table></div>
+      <div class="modal-actions"><button type="button" class="secondary-btn" data-cancel>Abbrechen</button><button class="primary-btn">Gewichtswerte importieren</button></div>
+    </form>`,body=>{
+      const form=$('#beurer-map-form',body), header=form.elements.headerRow;
+      const detected=detectBeurerColumns(rows);
+      if(detected.row>=0) header.value=String(detected.row);
+      const fill=()=>{
+        const hr=Number(header.value), cols=hr>=0?(rows[hr]||[]):(rows[0]||[]).map((_,i)=>`Spalte ${String.fromCharCode(65+i)}`);
+        const options=cols.map((v,i)=>`<option value="${i}">${esc(importColumnLabel(i,hr>=0?v:''))}</option>`).join('');
+        const data=(name,selected,empty=false)=>{const el=form.elements[name];el.innerHTML=(empty?'<option value="-1">Keine</option>':'')+options;if(selected>=0 && selected<cols.length)el.value=String(selected);};
+        const dateGuess=findColumn(cols,['date','datum','measurementdate','messdatum','timestamp','datetime','zeitpunkt']);
+        let weightGuess=findColumn(cols,['weight','gewicht','bodyweight','bodymass','korpergewicht','gewichtkg','weightkg','massekg','masskg']);
+        const valueGuess=findColumn(cols,['value','wert','messwert','measurementvalue','result','ergebnis']);
+        if(weightGuess<0 && valueGuess>=0)weightGuess=valueGuess;
+        if(weightGuess<0){const nums=cols.map((_,c)=>({c,score:rows.slice(hr>=0?hr+1:0,hr>=0?hr+25:25).filter(r=>{const n=parseImportNumber(r[c]);return n>=20&&n<=350;}).length})).sort((a,b)=>b.score-a.score)[0];weightGuess=nums?.score?nums.c:0;}
+        const unitGuess=findColumn(cols,['unit','einheit','measurementunit']);
+        const typeGuess=findColumn(cols,['category','kategorie','type','typ','messart','measurementtype','bezeichnung']);
+        data('weightCol',weightGuess);data('dateCol',dateGuess,true);data('unitCol',unitGuess,true);data('typeCol',typeGuess,true);
+      };
+      header.addEventListener('change',fill);fill();
+      form.addEventListener('submit',e=>{e.preventDefault();const hr=Number(form.elements.headerRow.value), wc=Number(form.elements.weightCol.value), dc=Number(form.elements.dateCol.value), uc=Number(form.elements.unitCol.value), tc=Number(form.elements.typeCol.value);const result=importWeightRows(rows,hr,wc,dc,uc,tc,`Beurer CSV · ${sourceName}`);closeModal();if(result.count)toast(`${result.count} Gewichtswerte importiert.`);else window.alert('Keine gültigen Gewichtswerte gefunden. Prüfe, ob die ausgewählte Spalte Körpergewicht in kg enthält.');});
+    });
+}
+function importBeurerCSV(text, sourceName='Beurer.csv') {
+  const rows=parseCSV(text);
+  if(rows.length<2)return {count:0,error:'Die Datei enthält keine ausreichenden Tabellenzeilen.'};
+  const info=detectBeurerColumns(rows);
+  if(info.weight>=0) {
+    const countResult=importWeightRows(rows,info.row,info.weight,info.date,info.unit,info.type,`Beurer CSV · ${sourceName}`);
+    if(countResult.count) return {count:countResult.count,error:null};
+  }
+  showBeurerColumnMapper(text,sourceName,rows);
+  return {count:0,error:null,mapper:true};
+}
+
 function importCSV(type, text, options={}) {
   const rows=parseCSV(text);
   if(rows.length<2)return {count:0,error:'Die CSV-Datei enthält keine Datenzeilen.'};
@@ -393,28 +535,7 @@ function importCSV(type, text, options={}) {
   const data=rows.slice(headerRow+1);
   let count=0;
   if(type==='weight'){
-    const dateCol=findColumn(headers,['date','datum','measurementdate','timestamp','time','messdatum','messzeitpunkt','createdat']);
-    let weightCol=findColumn(headers,['weight','gewicht','bodyweight','body weight','body mass','korpergewicht','körpergewicht','gewichtswert','weightkg','gewichtkg','gewicht in kg','weight in kg','masskg']);
-    const valueCol=findColumn(headers,['value','wert','messwert','measurementvalue']);
-    const unitCol=findColumn(headers,['unit','einheit']);
-    const typeCol=findColumn(headers,['category','kategorie','type','typ','messart']);
-    // Some reports export a generic Value/Wert column and identify the measurement by category or unit.
-    if(weightCol<0 && valueCol>=0 && unitCol>=0 && data.some(row=>/kg/i.test(String(row[unitCol]||'')))) weightCol=valueCol;
-    if(weightCol<0 && valueCol>=0 && typeCol>=0 && data.some(row=>/gewicht|weight|body.?mass/i.test(String(row[typeCol]||'')))) weightCol=valueCol;
-    if(weightCol<0){
-      const sample=rows.slice(0,Math.min(6,rows.length)).map(r=>r.join(' | ')).join(' / ');
-      return {count:0,error:`Gewichtsspalte nicht erkannt. Erkannte Kopfzeile: ${headers.join(' | ')||'keine'}. Erste CSV-Zeilen: ${sample.slice(0,280)}`};
-    }
-    data.forEach(row=>{
-      if(typeCol>=0 && !/gewicht|weight|body.?mass/i.test(String(row[typeCol]||''))) return;
-      if(unitCol>=0 && String(row[unitCol]||'').trim() && !/kg/i.test(String(row[unitCol]))) return;
-      const weight=parseImportNumber(row[weightCol]);
-      if(weight>0 && weight<500){
-        const date=parseDateValue(row[dateCol>=0?dateCol:0]);
-        upsertWeight({date,weight,source:'Beurer CSV'});count++;
-      }
-    });
-    if(!count)return {count:0,error:'Die Gewichtsspalte wurde gefunden, aber es wurden keine gültigen Gewichtszeilen erkannt. Prüfe, ob Werte und Datum in derselben Tabelle stehen.'};
+    return importBeurerCSV(text, options.sourceName || 'Beurer.csv');
   } else if(type==='nutrition'){
     const dateCol=findColumn(headers,['date','datum','day']);const kcalCol=findColumn(headers,['calories','kcal','kalorien','energy']);const pCol=findColumn(headers,['protein','proteing']);const cCol=findColumn(headers,['carbs','carbohydrates','kohlenhydrate','carbohydrateg']);const fCol=findColumn(headers,['fat','fett','fatg']);
     if([kcalCol,pCol,cCol,fCol].every(column=>column<0))return {count:0,error:'Kalorien- oder Makrospalten nicht erkannt.'};
@@ -471,6 +592,147 @@ async function importCSVFiles(type, files) {
   }
 }
 
+function normalizedKey(value) { return String(value||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,''); }
+function objectField(object, aliases) {
+  if(!object || typeof object!=='object' || Array.isArray(object)) return undefined;
+  const wanted=new Set(aliases.map(normalizedKey));
+  for(const [key,value] of Object.entries(object)) if(wanted.has(normalizedKey(key)) && value!==undefined && value!==null && value!=='') return value;
+  return undefined;
+}
+function objectArrayField(object, aliases) {
+  if(!object || typeof object!=='object' || Array.isArray(object)) return null;
+  const wanted=new Set(aliases.map(normalizedKey));
+  for(const [key,value] of Object.entries(object)) if(wanted.has(normalizedKey(key))) {
+    if(Array.isArray(value)) return value;
+    if(value && typeof value==='object') return Object.values(value);
+  }
+  return null;
+}
+function dateFromAny(value) {
+  if(value===undefined||value===null||value==='') return null;
+  if(typeof value==='number' || /^\d{10,13}$/.test(String(value).trim())) return strictImportDate(Number(value));
+  return strictImportDate(value);
+}
+function parseMyGymTrackWeight(value, unit='') {
+  let n=parseImportNumber(value); const u=String(unit||'').toLowerCase();
+  if(/lb|lbs|pound/.test(u)) n*=0.45359237;
+  return n;
+}
+function getExerciseName(exercise) {
+  if(typeof exercise==='string') return exercise.trim();
+  const raw=objectField(exercise,['exerciseName','movementName','name','title','displayName','label','exercise','movement']);
+  if(typeof raw==='string') return raw.trim();
+  if(raw && typeof raw==='object') return String(objectField(raw,['name','title','displayName','label'])||'').trim();
+  return '';
+}
+function normalizeMyGymSet(set, parent={}) {
+  if(typeof set==='number') return {weight:0,reps:parseImportNumber(set),done:true};
+  if(Array.isArray(set)) return {weight:parseMyGymTrackWeight(set[0]),reps:Math.max(0,Math.round(parseImportNumber(set[1]))),done:true};
+  const source=(set&&typeof set==='object')?set:{};
+  const weightRaw=objectField(source,['weightKg','weight_kg','weightInKg','weight','loadKg','load_kg','load','resistanceKg','resistance','actualWeight','setWeight','kg','kgValue','value']) ?? objectField(parent,['weightKg','weight_kg','weight','loadKg','load','resistance','kg']);
+  const repsRaw=objectField(source,['reps','rep','repetitions','repCount','repsCompleted','repsDone','actualReps','count']) ?? objectField(parent,['reps','rep','repetitions','repCount','repCount']);
+  const unit=objectField(source,['weightUnit','unit','unitOfMeasure']) ?? objectField(parent,['weightUnit','unit']);
+  let weight=parseMyGymTrackWeight(weightRaw,unit);
+  if(weight<0 || weight>1000) weight=0;
+  const reps=Math.max(0,Math.round(parseImportNumber(repsRaw)));
+  const completed=objectField(source,['completed','isCompleted','isDone','done','finished']);
+  return {weight,reps,done:completed===false||completed===0||String(completed).toLowerCase()==='false'?false:true};
+}
+function workoutFromMyGymObject(item, fallbackIndex=0) {
+  if(!item || typeof item!=='object' || Array.isArray(item)) return null;
+  const dateRaw=objectField(item,['date','workoutDate','startedAt','startDate','startTime','sessionStart','completedAt','finishedAt','createdAt','timestamp','performedAt','loggedAt','datetime']);
+  const date=dateFromAny(dateRaw);
+  const name=String(objectField(item,['workoutName','name','title','planName','routineName','templateName','sessionName'])||`MyGymTrack Workout ${fallbackIndex+1}`).trim();
+  const exArray=objectArrayField(item,['exercises','workoutExercises','exerciseEntries','exerciseLogs','movements','movementEntries','performedExercises','exerciseList','movementList','items']);
+  const exercises=[]; const setFlat=new Map();
+  if(exArray) {
+    for(const rawEx of exArray) {
+      const exerciseName=getExerciseName(rawEx); if(!exerciseName) continue;
+      const sets=objectArrayField(rawEx,['sets','setEntries','performedSets','setLogs','results','series','records']);
+      let normalizedSets=[];
+      if(sets) normalizedSets=sets.map(s=>normalizeMyGymSet(s,rawEx)).filter(s=>s.weight>0||s.reps>0);
+      else {
+        const single=normalizeMyGymSet(rawEx,{});
+        const setCount=Math.max(1,Math.min(30,Math.round(parseImportNumber(objectField(rawEx,['setCount','numberOfSets','setsCount']))||1)));
+        if(single.weight>0||single.reps>0) normalizedSets=Array.from({length:setCount},()=>({...single}));
+      }
+      if(!normalizedSets.length) continue;
+      exercises.push({name:exerciseName,sets:normalizedSets});
+    }
+  }
+  // Some exports flatten all sets into a single list instead of nesting them under exercises.
+  if(!exercises.length) {
+    const flat=objectArrayField(item,['sets','setEntries','performedSets','exerciseSets','trainingSets','logs']);
+    if(flat) for(const record of flat) {
+      const exerciseName=getExerciseName(record) || String(objectField(record,['exercise','exerciseName'])||'').trim();
+      if(!exerciseName) continue;
+      if(!setFlat.has(exerciseName)) setFlat.set(exerciseName,[]);
+      const set=normalizeMyGymSet(record,{}); if(set.weight>0||set.reps>0)setFlat.get(exerciseName).push(set);
+    }
+    for(const [exerciseName,sets] of setFlat) if(sets.length) exercises.push({name:exerciseName,sets});
+  }
+  if(!date || !exercises.length) return null;
+  const durationRaw=parseImportNumber(objectField(item,['durationMinutes','durationMin','duration','durationSeconds','elapsedSeconds','timeSeconds']));
+  const durationSeconds=/second|elapsed/i.test(Object.keys(item).find(k=>/duration|elapsed/i.test(k))||'')?durationRaw:0;
+  const duration=durationSeconds?Math.round(durationSeconds/60):Math.max(0,Math.round(durationRaw));
+  const id=objectField(item,['id','workoutId','sessionId','uuid','identifier']);
+  return {id:uid(),sourceExternalId:id?String(id):null,sourceApp:'MyGymTrack',name,date,duration,createdAt:new Date().toISOString(),exercises:exercises.map(ex=>{
+    let found=state.exercises.find(x=>x.name.toLowerCase()===ex.name.toLowerCase());
+    if(!found){found={id:uid(),name:ex.name,muscle:'Import',equipment:'MyGymTrack',custom:true};state.exercises.push(found);}
+    return {exerciseId:found.id,name:ex.name,muscle:found.muscle,sets:ex.sets};
+  })};
+}
+function collectMyGymWorkouts(rootValue) {
+  const found=[]; const seen=new Set();
+  function walk(node,depth=0) {
+    if(!node || depth>16) return;
+    if(Array.isArray(node)) {
+      for(const item of node) {
+        if(item && typeof item==='object' && !Array.isArray(item)) {
+          const parsed=workoutFromMyGymObject(item,found.length);
+          if(parsed){const id=String(objectField(item,['id','workoutId','sessionId','uuid'])||'')+'|'+parsed.date+'|'+parsed.name+'|'+parsed.exercises.length;if(!seen.has(id)){seen.add(id);found.push(parsed);}}
+        }
+        walk(item,depth+1);
+      }
+    } else if(typeof node==='object') {
+      // A single workout object may be wrapped by keys such as data/export/backup.
+      const parsed=workoutFromMyGymObject(node,found.length);
+      if(parsed){const id=String(objectField(node,['id','workoutId','sessionId','uuid'])||'')+'|'+parsed.date+'|'+parsed.name+'|'+parsed.exercises.length;if(!seen.has(id)){seen.add(id);found.push(parsed);}}
+      Object.values(node).forEach(value=>walk(value,depth+1));
+    }
+  }
+  walk(rootValue);
+  return found;
+}
+function myGymFingerprint(workout) {
+  const body=(workout.exercises||[]).map(ex=>`${normalizedKey(ex.name)}:${(ex.sets||[]).map(s=>`${num(s.weight)}x${num(s.reps)}`).join(',')}`).sort().join('|');
+  return `${workout.date}|${normalizedKey(workout.name)}|${body}`;
+}
+async function importMyGymTrackJSON(file) {
+  try {
+    const parsed=JSON.parse(await file.text());
+    const imported=collectMyGymWorkouts(parsed);
+    if(!imported.length) {
+      window.alert('In dieser JSON-Datei wurden keine erkennbaren Workouts mit Datum, Übungen und Sätzen gefunden. Bitte exportiere in MyGymTrack den vollständigen Trainingsverlauf/Backup (nicht nur Trainingspläne) und sende mir bei erneutem Fehler eine anonymisierte Beispieldatei.');
+      return;
+    }
+    const existingFingerprints=new Set(state.workouts.map(myGymFingerprint));
+    const existingIds=new Set(state.workouts.map(w=>String(w.sourceExternalId||'' )).filter(Boolean));
+    let added=0, duplicate=0, sets=0;
+    for(const workout of imported) {
+      const fingerprint=myGymFingerprint(workout);
+      if(existingFingerprints.has(fingerprint) || (workout.sourceExternalId && existingIds.has(workout.sourceExternalId))) {duplicate++;continue;}
+      state.workouts.push(workout); existingFingerprints.add(fingerprint); if(workout.sourceExternalId)existingIds.add(workout.sourceExternalId); added++;
+      sets+=(workout.exercises||[]).reduce((sum,ex)=>sum+(ex.sets||[]).length,0);
+    }
+    saveState();renderCurrent();
+    window.alert(`MyGymTrack-Import abgeschlossen.\n\nWorkouts erkannt: ${imported.length}\nNeu importiert: ${added}\nÜbersprungene Duplikate: ${duplicate}\nImportierte Sätze: ${sets}\n\nDeine vorhandenen LiftLog-Daten wurden beibehalten.`);
+  } catch(error) {
+    console.error('MyGymTrack JSON Import:',error);
+    window.alert('Die JSON-Datei konnte nicht verarbeitet werden. Prüfe, ob es der JSON-Export aus MyGymTrack ist.');
+  }
+}
+
 function importAppleHealthXML(text) {
   const xml = new DOMParser().parseFromString(text, 'application/xml');
   if (xml.querySelector('parsererror')) { toast('Die Apple-Health-XML-Datei ist ungültig.'); return; }
@@ -517,7 +779,7 @@ function exportWorkoutsCSV() {
   const csv=rows.map(row=>row.map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(';')).join('\n');download(`liftlog-workouts-${today()}.csv`,csv,'text/csv;charset=utf-8');
 }
 function manualWorkoutModal() {
-  openModal('Workout rückwirkend nachtragen',`<form class="modal-form" id="manual-workout-form"><div class="field-row">${field('Datum','date',today(),'date')}${field('Name der Einheit','name','Everfit Workout')}</div><label>Übungen und Sätze <textarea name="details" rows="6" placeholder="Bankdrücken; 40; 8\nBankdrücken; 40; 7\nLatziehen; 45; 10"></textarea></label><div class="muted small">Format pro Zeile: Übungsname; Gewicht in kg; Wiederholungen. Ein Satz pro Zeile.</div><div class="modal-actions"><button type="button" class="secondary-btn" data-cancel>Abbrechen</button><button class="primary-btn">Workout speichern</button></div></form>`,body=>$('#manual-workout-form',body).addEventListener('submit',e=>{e.preventDefault();const fd=new FormData(e.currentTarget);const grouped=new Map();String(fd.get('details')||'').split(/\r?\n/).forEach(line=>{const [rawName,rawWeight,rawReps]=line.split(/[;,	]/).map(s=>s.trim());if(!rawName)return;const name=rawName;let ex=grouped.get(name);if(!ex){let found=state.exercises.find(x=>x.name.toLowerCase()===name.toLowerCase());if(!found){found={id:uid(),name,muscle:'Import',equipment:'Manuell',custom:true};state.exercises.push(found);}ex={exerciseId:found.id,name,muscle:found.muscle,sets:[]};grouped.set(name,ex);}ex.sets.push({weight:num(rawWeight),reps:num(rawReps),done:true});});if(!grouped.size){toast('Bitte trage mindestens eine Übung ein.');return;}state.workouts.push({id:uid(),name:fd.get('name')||'Nachgetragenes Workout',date:fd.get('date'),createdAt:new Date().toISOString(),duration:0,exercises:[...grouped.values()]});saveState();closeModal();gotoView('history');toast('Workout nachgetragen.');}));
+  openModal('Workout rückwirkend nachtragen',`<form class="modal-form" id="manual-workout-form"><div class="field-row">${field('Datum','date',today(),'date')}${field('Name der Einheit','name','MyGymTrack Workout')}</div><label>Übungen und Sätze <textarea name="details" rows="6" placeholder="Bankdrücken; 40; 8\nBankdrücken; 40; 7\nLatziehen; 45; 10"></textarea></label><div class="muted small">Format pro Zeile: Übungsname; Gewicht in kg; Wiederholungen. Ein Satz pro Zeile.</div><div class="modal-actions"><button type="button" class="secondary-btn" data-cancel>Abbrechen</button><button class="primary-btn">Workout speichern</button></div></form>`,body=>$('#manual-workout-form',body).addEventListener('submit',e=>{e.preventDefault();const fd=new FormData(e.currentTarget);const grouped=new Map();String(fd.get('details')||'').split(/\r?\n/).forEach(line=>{const [rawName,rawWeight,rawReps]=line.split(/[;,	]/).map(s=>s.trim());if(!rawName)return;const name=rawName;let ex=grouped.get(name);if(!ex){let found=state.exercises.find(x=>x.name.toLowerCase()===name.toLowerCase());if(!found){found={id:uid(),name,muscle:'Import',equipment:'Manuell',custom:true};state.exercises.push(found);}ex={exerciseId:found.id,name,muscle:found.muscle,sets:[]};grouped.set(name,ex);}ex.sets.push({weight:num(rawWeight),reps:num(rawReps),done:true});});if(!grouped.size){toast('Bitte trage mindestens eine Übung ein.');return;}state.workouts.push({id:uid(),name:fd.get('name')||'Nachgetragenes Workout',date:fd.get('date'),createdAt:new Date().toISOString(),duration:0,exercises:[...grouped.values()]});saveState();closeModal();gotoView('history');toast('Workout nachgetragen.');}));
 }
 
 // Events
@@ -540,7 +802,7 @@ $('#save-goals').addEventListener('click',()=>{state.goals={weight:num($('#goal-
 $('#export-backup').addEventListener('click',exportBackup);$('#import-backup').addEventListener('click',()=>$('#backup-file').click());$('#backup-file').addEventListener('change',e=>{const file=e.target.files[0];if(file)importBackup(file);e.target.value='';});$('#export-workouts-csv').addEventListener('click',exportWorkoutsCSV);
 $('#reset-data').addEventListener('click',()=>{if(confirm('Wirklich ALLE LiftLog-Daten auf diesem Gerät löschen? Dieser Schritt kann nicht rückgängig gemacht werden.')){state=freshState();saveState();renderCurrent();toast('Lokale Daten zurückgesetzt.');}});
 function requestImport(type){pendingImportType=type;$('#csv-file').click();}
-$('#import-nutrition').addEventListener('click',()=>requestImport('nutrition'));$('#import-weight').addEventListener('click',()=>requestImport('weight'));$('#import-workouts').addEventListener('click',()=>requestImport('workouts'));
+$('#import-nutrition').addEventListener('click',()=>requestImport('nutrition'));$('#import-weight').addEventListener('click',()=>requestImport('weight'));$('#import-mygymtrack').addEventListener('click',()=>$('#mygymtrack-file').click());$('#mygymtrack-file').addEventListener('change',e=>{const file=e.target.files?.[0];if(file)importMyGymTrackJSON(file);e.target.value='';});
 $('#import-health').addEventListener('click',()=>$('#health-file').click());$('#health-file').addEventListener('change',e=>{const file=e.target.files[0];if(file)readImportFile(file).then(importAppleHealthXML).catch(()=>toast('Apple-Health-Export konnte nicht gelesen werden.'));e.target.value='';});
 $('#csv-file').addEventListener('change',e=>{const files=e.target.files;if(files?.length&&pendingImportType)importCSVFiles(pendingImportType,files);e.target.value='';});
 // Add a simple historical-entry shortcut in the history page header.
