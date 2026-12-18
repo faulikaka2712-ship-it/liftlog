@@ -190,7 +190,7 @@ function renderExerciseLibrary() {
 }
 function createWorkoutFromPlan(plan) {
   if(state.activeWorkout){toast('Du hast bereits ein aktives Workout.');return;}
-  const exercises=(plan?.exercises||[]).map(id=>state.exercises.find(e=>e.id===id)).filter(Boolean).map(e=>({exerciseId:e.id,name:e.name,muscle:e.muscle,sets:[{weight:'',reps:'',done:false},{weight:'',reps:'',done:false},{weight:'',reps:'',done:false}]}));
+  const exercises=(plan?.exercises||[]).map(id=>state.exercises.find(e=>e.id===id)).filter(Boolean).map(e=>{const count=Math.max(1,Math.min(15,Math.round(num(e.defaultSets)||3)));return {exerciseId:e.id,name:e.name,muscle:e.muscle,sets:Array.from({length:count},()=>({weight:num(e.defaultWeight)>0?String(e.defaultWeight):'',reps:num(e.defaultReps)>0?String(e.defaultReps):'',done:false}))};});
   state.activeWorkout={id:uid(),name:plan?.name||'Freies Workout',date:today(),startedAt:Date.now(),exercises};saveState();renderTraining();toast('Workout gestartet – let’s go!');
 }
 function showStartWorkoutModal() {
@@ -764,6 +764,74 @@ function collectMyGymWorkouts(rootValue) {
   walk(rootValue);
   return found;
 }
+function gymTrackMuscleLabel(value) {
+  const key=normalizeHeader(value);
+  return ({brust:'Brust',schultern:'Schulter',arme:'Arme',ruecken:'Rücken',rucken:'Rücken',beine:'Beine',core:'Core',bizeps:'Bizeps',trizeps:'Trizeps'})[key] || (String(value||'').trim() ? String(value).trim() : 'Sonstiges');
+}
+function gymTrackPlanLabel(value) {
+  const key=normalizeHeader(value);
+  return ({push:'Push',pull:'Pull',legs:'Legs',beine:'Legs',core:'Core',ober:'Upper',upper:'Upper',unter:'Lower',lower:'Lower'})[key] || '';
+}
+async function importGymTrackCSV(file) {
+  try {
+    const text=await readImportFile(file);
+    const rows=parseCSV(text);
+    if(rows.length<2) throw new Error('Die CSV enthält keine Datenzeilen.');
+    const headerIndex=rows.findIndex(row=>row.some(cell=>normalizeHeader(cell)==='name') && row.some(cell=>normalizeHeader(cell)==='targetsets'));
+    if(headerIndex<0) throw new Error('Die erwarteten GymTrack-Spalten „name“ und „targetSets“ wurden nicht gefunden. Bitte den vollständigen GymTrack-Backup-CSV auswählen.');
+    const headers=rows[headerIndex].map(x=>String(x||'').trim());
+    const col=(key)=>headers.findIndex(h=>normalizeHeader(h)===normalizeHeader(key));
+    const nameCol=col('name'), setsCol=col('targetSets'), repsCol=col('targetReps'), weightCol=col('targetWeight'), muscleCol=col('muscleGroup');
+    const groupCols=[['groups/ppl/0','PPL'],['groups/ppl/1','PPL'],['groups/oberunter/0','UL']];
+    const groupIndexes=groupCols.map(([key,type])=>({index:col(key),type})).filter(x=>x.index>=0);
+    const sourceRows=rows.slice(headerIndex+1).filter(row=>String(row[nameCol]||'').trim());
+    if(!sourceRows.length) throw new Error('Es wurden keine Übungen mit Namen gefunden.');
+    const planExercises=new Map();
+    const plannedNames=new Set();
+    let added=0, updated=0, skipped=0, withTargets=0;
+    for(const row of sourceRows) {
+      const name=String(row[nameCol]||'').trim();
+      if(!name) {skipped++;continue;}
+      const muscle=gymTrackMuscleLabel(muscleCol>=0?row[muscleCol]:'');
+      const targetSets=setsCol>=0?Math.round(parseImportNumber(row[setsCol])):0;
+      const targetReps=repsCol>=0?Math.round(parseImportNumber(row[repsCol])):0;
+      const targetWeight=weightCol>=0?parseImportNumber(row[weightCol]):0;
+      let exercise=state.exercises.find(x=>normalizedKey(x.name)===normalizedKey(name));
+      if(!exercise) {
+        exercise={id:uid(),name,muscle,equipment:'GymTrack-Import',custom:true};
+        state.exercises.push(exercise); added++;
+      } else {
+        updated++;
+        if(!exercise.muscle || exercise.muscle==='Import') exercise.muscle=muscle;
+      }
+      if(targetSets>0) exercise.defaultSets=Math.max(1,Math.min(15,targetSets));
+      if(targetReps>0) exercise.defaultReps=Math.max(1,Math.min(100,targetReps));
+      if(targetWeight>0) exercise.defaultWeight=targetWeight;
+      if(targetSets>0 || targetReps>0) withTargets++;
+      for(const group of groupIndexes) {
+        const assigned=gymTrackPlanLabel(row[group.index]);
+        if(!assigned) continue;
+        const planName=`GymTrack · ${assigned}`;
+        if(!planExercises.has(planName)) planExercises.set(planName,[]);
+        const list=planExercises.get(planName);
+        if(!list.includes(exercise.id)) list.push(exercise.id);
+      }
+    }
+    let plansAdded=0, plansUpdated=0;
+    for(const [name,ids] of planExercises) {
+      let plan=state.plans.find(p=>p.name===name);
+      if(!plan) {plan={id:uid(),name,note:'Aus GymTrack-Backup importiert',exercises:[]};state.plans.push(plan);plansAdded++;}
+      else plansUpdated++;
+      for(const id of ids) if(!plan.exercises.includes(id)) plan.exercises.push(id);
+    }
+    saveState();renderCurrent();
+    window.alert(`GymTrack-Import abgeschlossen.\n\nCSV-Zeilen: ${sourceRows.length}\nNeue Übungen: ${added}\nBereits vorhandene Übungen aktualisiert/abgeglichen: ${updated}\nÜbungen mit Ziel-Sätzen/Wiederholungen: ${withTargets}\nTrainingspläne neu angelegt: ${plansAdded}\nVorhandene GymTrack-Pläne ergänzt: ${plansUpdated}\n\nHinweis: Diese CSV enthält Übungs-Vorlagen und Split-Zuordnungen, aber keine absolvierten Workouts oder echten Trainingsgewichte.\nDeine bisherigen LiftLog-Daten und Workout-Historie wurden nicht gelöscht.`);
+  } catch(error) {
+    console.error('GymTrack CSV Import:',error);
+    window.alert(`GymTrack-CSV konnte nicht importiert werden.\n\n${error.message || 'Unbekannter Fehler'}`);
+  }
+}
+
 function myGymFingerprint(workout) {
   const body=(workout.exercises||[]).map(ex=>`${normalizedKey(ex.name)}:${(ex.sets||[]).map(s=>`${num(s.weight)}x${num(s.reps)}`).join(',')}`).sort().join('|');
   return `${workout.date}|${normalizedKey(workout.name)}|${body}`;
@@ -862,7 +930,7 @@ $('#save-goals').addEventListener('click',()=>{state.goals={weight:num($('#goal-
 $('#export-backup').addEventListener('click',exportBackup);$('#import-backup').addEventListener('click',()=>$('#backup-file').click());$('#backup-file').addEventListener('change',e=>{const file=e.target.files[0];if(file)importBackup(file);e.target.value='';});$('#export-workouts-csv').addEventListener('click',exportWorkoutsCSV);
 $('#reset-data').addEventListener('click',()=>{if(confirm('Wirklich ALLE LiftLog-Daten auf diesem Gerät löschen? Dieser Schritt kann nicht rückgängig gemacht werden.')){state=freshState();saveState();renderCurrent();toast('Lokale Daten zurückgesetzt.');}});
 function requestImport(type){pendingImportType=type;$('#csv-file').click();}
-$('#import-nutrition').addEventListener('click',()=>requestImport('nutrition'));$('#import-weight').addEventListener('click',()=>requestImport('weight'));$('#import-mygymtrack').addEventListener('click',()=>$('#mygymtrack-file').click());$('#mygymtrack-file').addEventListener('change',e=>{const file=e.target.files?.[0];if(file)importMyGymTrackJSON(file);e.target.value='';});
+$('#import-nutrition').addEventListener('click',()=>requestImport('nutrition'));$('#import-weight').addEventListener('click',()=>requestImport('weight'));$('#import-gymtrack-csv').addEventListener('click',()=>$('#gymtrack-csv-file').click());$('#gymtrack-csv-file').addEventListener('change',e=>{const file=e.target.files?.[0];if(file)importGymTrackCSV(file);e.target.value='';});$('#import-mygymtrack').addEventListener('click',()=>$('#mygymtrack-file').click());$('#mygymtrack-file').addEventListener('change',e=>{const file=e.target.files?.[0];if(file)importMyGymTrackJSON(file);e.target.value='';});
 $('#import-health').addEventListener('click',()=>$('#health-file').click());$('#health-file').addEventListener('change',e=>{const file=e.target.files[0];if(file)readImportFile(file).then(importAppleHealthXML).catch(()=>toast('Apple-Health-Export konnte nicht gelesen werden.'));e.target.value='';});
 $('#csv-file').addEventListener('change',e=>{const files=e.target.files;if(files?.length&&pendingImportType)importCSVFiles(pendingImportType,files);e.target.value='';});
 // Add a simple historical-entry shortcut in the history page header.

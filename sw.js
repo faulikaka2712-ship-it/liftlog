@@ -1,5 +1,5 @@
-const CACHE = 'liftlog-v1.4';
-const ASSETS = ['./','./index.html','./styles.css?v=1.4','./app.js?v=1.4','./manifest.json','./icon.svg','./icon-192.png','./icon-512.png'];
+const CACHE = 'liftlog-v1.5';
+const ASSETS = ['./','./index.html','./styles.css?v=1.5','./app.js?v=1.5','./manifest.json','./icon.svg','./icon-192.png','./icon-512.png'];
 self.addEventListener('install', event => {
   self.skipWaiting();
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)));

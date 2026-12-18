@@ -56,3 +56,12 @@ In MyGymTrack in Einstellungen/Profil nach Export, Backup oder Daten exportieren
 - Preserves the `Uhrzeit` field so multiple measurements on one day are not silently merged.
 - The supplied Beurer export format is semicolon-separated UTF-8 and contains a preamble before the `Gewicht` table.
 - Automated import test against the supplied file: all 68 dated weight rows and timestamps are recognized; one date contains two separate measurements.
+
+
+## Version 1.5 – GymTrack-Backup-CSV
+
+- Added importer for the GymTrack CSV backup format with columns such as `name`, `targetSets`, `targetReps`, `targetWeight`, `muscleGroup`, and `groups/...`.
+- Imports exercise definitions and creates separate `GymTrack · Push`, `Pull`, `Legs`, `Core`, `Upper`, and `Lower` plans from group assignments when present.
+- Preserves existing LiftLog workouts, weights, nutrition, and plans; existing exercise names are matched rather than duplicated.
+- Imported target set/repetition presets are used when starting a workout from the imported plan.
+- This CSV export does not contain completed workout history, dates, performed set results, or actual training weights; those cannot be reconstructed from the file.
