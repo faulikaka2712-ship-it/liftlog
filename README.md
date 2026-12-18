@@ -31,3 +31,9 @@ In MyGymTrack in Einstellungen/Profil nach Export, Backup oder Daten exportieren
 - Beurer dokumentiert CSV-Export mit wählbarem Zeitraum und Kategorien. Der CSV-Export ist also der richtige Weg; das tatsächliche Format kann je nach App-Version/Exportoption variieren.
 - Vor jedem Import ein Backup machen. Der Import ergänzt Daten und ersetzt nicht das vorhandene Archiv.
 - Automatische Synchronisierung zwischen PC und iPhone ist in dieser lokalen Version noch nicht aktiviert.
+
+
+## Version 1.3
+- Update-Hinweise für Service Worker und Cache: neue Assets werden bevorzugt frisch vom Server geladen.
+- Beurer-CSV-Import: verbesserte Kopfzeilen-/Spalten-Erkennung, explizite Spaltenzuordnung, Datums-/Dezimal-Erkennung und aussagekräftige Fehlerdiagnose.
+- Vor Updates bitte ein JSON-Backup exportieren.
