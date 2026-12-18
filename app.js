@@ -258,7 +258,17 @@ function showAddExerciseModal() {
 function showWeightModal() {
   openModal('Gewicht eintragen',`<form class="modal-form" id="weight-form"><div class="field-row">${field('Datum','date',today(),'date')}${field('Gewicht (kg)','weight',latestWeight()?.weight||'','number','step="0.1" min="1" max="500" required')}</div><label>Notiz (optional)<input name="note" placeholder="z. B. morgens, nüchtern"></label><div class="modal-actions"><button type="button" class="secondary-btn" data-cancel>Abbrechen</button><button class="primary-btn">Speichern</button></div></form>`,body=>$('#weight-form',body).addEventListener('submit',e=>{e.preventDefault();const fd=new FormData(e.currentTarget);const weight=num(fd.get('weight'));if(weight<=0){toast('Bitte gib ein gültiges Gewicht ein.');return;}upsertWeight({date:fd.get('date'),weight,note:fd.get('note')||''});saveState();closeModal();renderCurrent();toast('Gewicht gespeichert.');}));
 }
-function upsertWeight(entry) { const existing=state.weights.find(w=>w.date===entry.date);if(existing)Object.assign(existing,entry);else state.weights.push({id:uid(),...entry});state.weights.sort((a,b)=>a.date.localeCompare(b.date)); }
+function upsertWeight(entry) {
+  const entryTime=String(entry.time||'');
+  let existing=state.weights.find(w=>w.date===entry.date && String(w.time||'')===entryTime);
+  // Migrate an older same-day imported Beurer row (which had no time field) on first re-import.
+  if(!existing && entryTime && /beurer/i.test(String(entry.source||''))) {
+    existing=state.weights.find(w=>w.date===entry.date && !w.time && /beurer/i.test(String(w.source||'')));
+  }
+  if(existing) Object.assign(existing,entry);
+  else state.weights.push({id:uid(),...entry});
+  state.weights.sort((a,b)=>a.date.localeCompare(b.date)||String(a.time||'').localeCompare(String(b.time||'')));
+}
 function showNutritionModal(date = today()) {
   const existing=state.nutrition.find(n=>n.date===date)||{calories:'',protein:'',carbs:'',fat:''};
   openModal('Ernährung eintragen',`<form class="modal-form" id="nutrition-form"><label>Datum<input name="date" type="date" value="${date}" required></label><div class="field-row">${field('Kalorien (kcal)','calories',existing.calories,'number','min="0" step="1" required')}${field('Protein (g)','protein',existing.protein,'number','min="0" step="0.1"')}</div><div class="field-row">${field('Kohlenhydrate (g)','carbs',existing.carbs,'number','min="0" step="0.1"')}${field('Fett (g)','fat',existing.fat,'number','min="0" step="0.1"')}</div><div class="modal-actions"><button type="button" class="secondary-btn" data-cancel>Abbrechen</button><button class="primary-btn">Tageswerte speichern</button></div></form>`,body=>$('#nutrition-form',body).addEventListener('submit',e=>{e.preventDefault();const fd=new FormData(e.currentTarget);upsertNutrition({date:fd.get('date'),calories:num(fd.get('calories')),protein:num(fd.get('protein')),carbs:num(fd.get('carbs')),fat:num(fd.get('fat')),source:'Manuell'});saveState();closeModal();renderCurrent();toast('Ernährung gespeichert.');}));
@@ -286,7 +296,7 @@ function renderWeight() {
   $('#weight-stats').innerHTML=[renderStat('LETZTER WERT',latest?`${fmtNum(latest.weight,1)} kg`:'–',latest?fmtDate(latest.date):'Noch keine Messung','⌁'),renderStat('VERÄNDERUNG',latest&&first?`${change>=0?'+':''}${fmtNum(change,1)} kg`:'–','Seit dem ersten Eintrag',change>=0?'↗':'↘'),renderStat('7-MESSUNGEN-SCHNITT',weights.length?`${fmtNum(avg,1)} kg`:'–','Durchschnitt der letzten Messungen','∿'),renderStat('MESSUNGEN',weights.length,'Importiert oder manuell','◷')].join('');
   $('#weight-chart').innerHTML=lineChart(filtered.map(w=>({label:fmtShort(w.date),fullLabel:fmtDate(w.date),value:w.weight})),{height:270,valueLabel:'kg',showTrend:true,empty:'Importiere deine Messwerte aus Beurer HealthManager Pro oder trage dein Gewicht manuell ein.'});
   const rows=[...weights].reverse().slice(0,20);
-  $('#weight-table').innerHTML=rows.length?`<table class="data-table"><thead><tr><th>DATUM</th><th>GEWICHT</th><th>NOTIZ</th><th></th></tr></thead><tbody>${rows.map(w=>`<tr><td>${fmtDate(w.date)}</td><td><strong>${fmtNum(w.weight,1)} kg</strong></td><td class="muted">${esc(w.note||w.source||'–')}</td><td><button class="text-btn" data-delete-weight="${w.id}" aria-label="Eintrag löschen">×</button></td></tr>`).join('')}</tbody></table>`:emptyState('Keine Messwerte','Deine Beurer-Daten oder manuelle Einträge erscheinen hier.','⌁');
+  $('#weight-table').innerHTML=rows.length?`<table class="data-table"><thead><tr><th>DATUM / ZEIT</th><th>GEWICHT</th><th>NOTIZ</th><th></th></tr></thead><tbody>${rows.map(w=>`<tr><td>${fmtDate(w.date)}${w.time?` · ${esc(w.time)}`:''}</td><td><strong>${fmtNum(w.weight,1)} kg</strong></td><td class="muted">${esc(w.note||w.source||'–')}</td><td><button class="text-btn" data-delete-weight="${w.id}" aria-label="Eintrag löschen">×</button></td></tr>`).join('')}</tbody></table>`:emptyState('Keine Messwerte','Deine Beurer-Daten oder manuelle Einträge erscheinen hier.','⌁');
 }
 function renderNutrition() {
   const date=$('#nutrition-date').value||today();const n=state.nutrition.find(x=>x.date===date);const goal=num(state.goals.calories);const last7=[];for(let i=6;i>=0;i--){const d=new Date(`${date}T12:00:00`);d.setDate(d.getDate()-i);const iso=d.toISOString().slice(0,10);const item=state.nutrition.find(x=>x.date===iso);last7.push({label:d.toLocaleDateString('de-DE',{weekday:'short'}),fullLabel:fmtDate(iso),value:item?.calories||0});}
@@ -425,35 +435,43 @@ function beurerDateColumnScore(rows, column, startRow) {
 function detectBeurerColumns(rows) {
   const aliases = {
     date: ['date','datum','measurementdate','messdatum','messzeitpunkt','timestamp','datetime','dateandtime','zeitpunkt','erfasstam','measurementtime','messdatumzeit','messdatumunduhrzeit'],
-    weight: ['weight','gewicht','bodyweight','bodymass','koerpergewicht','gewichtswert','gewichtkg','weightkg','gewichtinkg','weightinkg','koerpermasse','massekg','masskg','massinkg','koerpergewichtkg','gewichtinkilogramm','koerpergewichtinkg','bodyweightkg','bodyweightinkg','bodymasskg','bodymassinkg','weightvaluekg'],
+    time: ['time','uhrzeit','measurementtime','messzeit','zeit'],
+    // Beurer HealthManager Pro uses the literal column header "kg" for body weight.
+    // Put this alias first so it is matched explicitly, not guessed from other numeric columns.
+    weight: ['kg','weight','gewicht','bodyweight','bodymass','koerpergewicht','gewichtswert','gewichtkg','weightkg','gewichtinkg','weightinkg','koerpermasse','massekg','masskg','masseinkg','massinkg','koerpergewichtkg','gewichtinkilogramm','koerpergewichtinkg','bodyweightkg','bodyweightinkg','bodymasskg','bodymassinkg','weightvaluekg'],
     value: ['value','wert','messwert','measurementvalue','measurement','result','ergebnis','reading','wertkg','messwertkg'],
     unit: ['unit','einheit','measurementunit','masseinheit','gewichtseinheit'],
     type: ['category','kategorie','type','typ','messart','measurementtype','messgroesse','messgröße','parameter','bezeichnung','messwerttyp','messgroessebezeichnung']
   };
   const find = (headers, list) => findColumn(headers, list);
-  let best = { row: -1, score: -1, date: -1, weight: -1, value: -1, unit: -1, type: -1 };
-  for (let r=0; r<Math.min(rows.length,80); r++) {
+  let best = { row: -1, score: -1, date: -1, time: -1, weight: -1, value: -1, unit: -1, type: -1 };
+  for (let r=0; r<Math.min(rows.length,100); r++) {
     const h=(rows[r]||[]).map(x=>String(x||'').trim());
-    if (!h.length) continue;
-    const date=find(h,aliases.date), weight=find(h,aliases.weight), value=find(h,aliases.value), unit=find(h,aliases.unit), type=find(h,aliases.type);
+    // Ignore section labels such as the standalone row "Gewicht". They are not CSV headers.
+    const nonEmptyHeaders=h.filter(Boolean).length;
+    if (nonEmptyHeaders < 2) continue;
+    const date=find(h,aliases.date), time=find(h,aliases.time), weight=find(h,aliases.weight), value=find(h,aliases.value), unit=find(h,aliases.unit), type=find(h,aliases.type);
     let score=0;
-    if(date>=0) score+=4;
-    if(weight>=0) score+=14;
+    if(date>=0) score+=10;
+    if(time>=0) score+=2;
+    if(weight>=0) score+=18;
     if(value>=0) score+=3;
     if(unit>=0) score+=2;
     if(type>=0) score+=2;
     if(h.length>=2) score+=1;
-    if(score>best.score && score>=3) best={row:r,score,date,weight,value,unit,type};
+    // A row containing both a date and a weight header is overwhelmingly likely to be the table header.
+    if(date>=0 && weight>=0) score+=12;
+    if(score>best.score && score>=3) best={row:r,score,date,time,weight,value,unit,type};
   }
-  // In Beurer exports the measured quantity can be in a generic value/result column;
+  // In some exports the measured quantity is in a generic value/result column;
   // use it only if the category or unit column positively identifies body weight.
   if (best.row>=0 && best.weight<0 && best.value>=0) {
     const typeText = best.type>=0 ? rows.slice(best.row+1,best.row+30).map(x=>String(x[best.type]||'')).join(' ') : '';
     const unitText = best.unit>=0 ? rows.slice(best.row+1,best.row+30).map(x=>String(x[best.unit]||'')).join(' ') : '';
     if (/gewicht|weight|body.?mass|masse/i.test(typeText) || /\bkg\b|kilogram/i.test(unitText)) best.weight=best.value;
   }
-  // Use value patterns only as a last resort. Exclude columns explicitly describing
-  // body-fat, BMI, water, muscle, pulse, bone, or other non-weight measurements.
+  // Fallback for unfamiliar headers: select a plausible 20–350 kg numeric column,
+  // excluding known body-composition columns. The header must contain multiple fields.
   if (best.row>=0 && best.weight<0) {
     const start=best.row+1;
     const width=Math.max(0,...rows.slice(start,start+50).map(r=>r.length));
@@ -492,7 +510,14 @@ function findBeurerDateInRow(row) {
   }
   return null;
 }
-function importWeightRows(rows, headerRow, weightCol, dateCol=-1, unitCol=-1, typeCol=-1, sourceName='Beurer CSV') {
+function normalizeBeurerTime(value) {
+  const s=String(value??'').trim();
+  if(!s)return '';
+  const m=s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if(m)return `${String(m[1]).padStart(2,'0')}:${m[2]}${m[3]?`:${m[3]}`:''}`;
+  return s;
+}
+function importWeightRows(rows, headerRow, weightCol, dateCol=-1, unitCol=-1, typeCol=-1, sourceName='Beurer CSV', timeCol=-1) {
   let count=0, rejected=0, noDate=0, badWeight=0;
   const firstData=headerRow>=0?headerRow+1:0;
   for(const row of rows.slice(firstData)) {
@@ -506,7 +531,8 @@ function importWeightRows(rows, headerRow, weightCol, dateCol=-1, unitCol=-1, ty
     let date=dateCol>=0?strictImportDate(row[dateCol]):null;
     if(!date) date=findBeurerDateInRow(row);
     if(!date) { noDate++; continue; }
-    upsertWeight({date,weight,source:sourceName}); count++;
+    const time=timeCol>=0?normalizeBeurerTime(row[timeCol]):'';
+    upsertWeight({date,time,weight,source:sourceName}); count++;
   }
   if(count){saveState();renderCurrent();}
   return {count,rejected:badWeight+noDate,badWeight,noDate};
@@ -520,7 +546,7 @@ function showBeurerColumnMapper(text, sourceName, rows) {
     <form class="modal-form" id="beurer-map-form">
       <label>Kopfzeile<select name="headerRow"><option value="-1">Keine Kopfzeile (erste Zeile enthält Messwerte)</option>${rowOptions}</select></label>
       <div class="field-row"><label>Gewichtsspalte<select name="weightCol" required></select></label><label>Datumsspalte<select name="dateCol"></select></label></div>
-      <div class="field-row"><label>Einheitsspalte (optional)<select name="unitCol"><option value="-1">Keine</option></select></label><label>Messart (optional)<select name="typeCol"><option value="-1">Keine</option></select></label></div>
+      <div class="field-row"><label>Uhrzeitsspalte (optional)<select name="timeCol"><option value="-1">Keine</option></select></label><label>Einheitsspalte (optional)<select name="unitCol"><option value="-1">Keine</option></select></label><label>Messart (optional)<select name="typeCol"><option value="-1">Keine</option></select></label></div>
       <div class="notice small">Vorschau der ersten Zeilen:</div><div style="overflow:auto;max-height:190px"><table class="data-table"><tbody>${preview}</tbody></table></div>
       <div class="modal-actions"><button type="button" class="secondary-btn" data-cancel>Abbrechen</button><button class="primary-btn">Gewichtswerte importieren</button></div>
     </form>`,body=>{
@@ -531,18 +557,19 @@ function showBeurerColumnMapper(text, sourceName, rows) {
         const options=cols.map((v,i)=>`<option value="${i}">${esc(importColumnLabel(i,hr>=0?v:''))}</option>`).join('');
         const setOptions=(name,selected,optional=false)=>{const el=form.elements[name];el.innerHTML=(optional?'<option value="-1">Nicht verwenden / automatisch</option>':'')+options;if(selected>=0 && selected<cols.length)el.value=String(selected);};
         const dateGuess=findColumn(cols,['date','datum','measurementdate','messdatum','timestamp','datetime','zeitpunkt','erfasstam']);
+        const timeGuess=findColumn(cols,['time','uhrzeit','messzeit','zeit']);
         let weightGuess=findColumn(cols,['weight','gewicht','bodyweight','bodymass','koerpergewicht','gewichtkg','weightkg','gewichtinkg','weightinkg','massekg','masskg','wertkg','messwertkg']);
         if(weightGuess<0 && detected.value>=0)weightGuess=detected.value;
         if(weightGuess<0){const start=hr>=0?hr+1:0;const nums=cols.map((_,c)=>({c,score:rows.slice(start,start+80).filter(r=>{const t=String(r[c]??'').trim();return /^\d+(?:[.,]\d+)?(?:\s*(?:kg|kilogramm))?$/i.test(t)&&parseImportNumber(t)>=20&&parseImportNumber(t)<=350;}).length})).sort((a,b)=>b.score-a.score)[0];weightGuess=nums?.score?nums.c:0;}
         let actualDateGuess=dateGuess;
         if(actualDateGuess<0){const start=hr>=0?hr+1:0;const score=cols.map((_,c)=>({c,s:beurerDateColumnScore(rows,c,start)})).sort((a,b)=>b.s-a.s)[0];actualDateGuess=score?.s?score.c:-1;}
-        setOptions('weightCol',weightGuess,false);setOptions('dateCol',actualDateGuess,true);setOptions('unitCol',-1,true);setOptions('typeCol',-1,true);
+        setOptions('weightCol',weightGuess,false);setOptions('dateCol',actualDateGuess,true);setOptions('timeCol',timeGuess,true);setOptions('unitCol',-1,true);setOptions('typeCol',-1,true);
       };
       header.addEventListener('change',fill);fill();
       form.addEventListener('submit',e=>{
         e.preventDefault();
-        const hr=Number(form.elements.headerRow.value), wc=Number(form.elements.weightCol.value), dc=Number(form.elements.dateCol.value), uc=Number(form.elements.unitCol.value), tc=Number(form.elements.typeCol.value);
-        const result=importWeightRows(rows,hr,wc,dc,uc,tc,`Beurer CSV · ${sourceName}`);
+        const hr=Number(form.elements.headerRow.value), wc=Number(form.elements.weightCol.value), dc=Number(form.elements.dateCol.value), timc=Number(form.elements.timeCol.value), uc=Number(form.elements.unitCol.value), tc=Number(form.elements.typeCol.value);
+        const result=importWeightRows(rows,hr,wc,dc,uc,tc,`Beurer CSV · ${sourceName}`,timc);
         closeModal();
         if(result.count)toast(`${result.count} Gewichtswerte importiert (${result.rejected} Zeilen übersprungen).`);
         else window.alert(`Es wurden keine Messwerte importiert.\n\nGültige Gewichte: 0\nZeilen ohne erkennbares Datum: ${result.noDate}\nZeilen mit ungültigem Gewicht: ${result.badWeight}\n\nPrüfe die ausgewählten Spalten oder sende mir die CSV-Datei zur Anpassung.`);
@@ -554,7 +581,7 @@ function importBeurerCSV(text, sourceName='Beurer.csv') {
   if(rows.length<2)return {count:0,error:`Die Datei enthält nur ${rows.length} erkannte Tabellenzeile(n). Möglicherweise ist es kein CSV-Rohdatenexport oder der Trenner wird nicht erkannt. Anfang der Datei: ${String(text).slice(0,180)}`};
   const info=detectBeurerColumns(rows);
   if(info.weight>=0) {
-    const result=importWeightRows(rows,info.row,info.weight,info.date,info.unit,info.type,`Beurer CSV · ${sourceName}`);
+    const result=importWeightRows(rows,info.row,info.weight,info.date,info.unit,info.type,`Beurer CSV · ${sourceName}`,info.time);
     if(result.count) return {count:result.count,error:null};
   }
   showBeurerColumnMapper(text,sourceName,rows);

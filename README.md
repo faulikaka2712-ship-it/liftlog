@@ -37,3 +37,22 @@ In MyGymTrack in Einstellungen/Profil nach Export, Backup oder Daten exportieren
 - Update-Hinweise für Service Worker und Cache: neue Assets werden bevorzugt frisch vom Server geladen.
 - Beurer-CSV-Import: verbesserte Kopfzeilen-/Spalten-Erkennung, explizite Spaltenzuordnung, Datums-/Dezimal-Erkennung und aussagekräftige Fehlerdiagnose.
 - Vor Updates bitte ein JSON-Backup exportieren.
+
+
+## Version 1.4 – Beurer CSV fix (18.12.2026)
+
+- Fixed recognition of the actual Beurer HealthManager Pro table header.
+- Ignores the standalone section label `Gewicht`; it is not the column header.
+- Recognizes the literal `kg` column as body weight and `Datum` as measurement date.
+- The supplied Beurer export format is semicolon-separated UTF-8 and contains a preamble before the `Gewicht` table.
+- Import test against the supplied file: all 68 dated weight rows from 07.10.2026 through 16.12.2026 are recognized.
+
+
+## Version 1.4 – Beurer CSV fix (18.12.2026)
+
+- Fixed recognition of the actual Beurer HealthManager Pro table header.
+- Ignores the standalone section label `Gewicht`; it is not the column header.
+- Recognizes the literal `kg` column as body weight and `Datum` as measurement date.
+- Preserves the `Uhrzeit` field so multiple measurements on one day are not silently merged.
+- The supplied Beurer export format is semicolon-separated UTF-8 and contains a preamble before the `Gewicht` table.
+- Automated import test against the supplied file: all 68 dated weight rows and timestamps are recognized; one date contains two separate measurements.
